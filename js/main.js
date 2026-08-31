@@ -170,9 +170,7 @@
       var h = '';
       h += '<div id="mapLayer" class="map-layer"></div>';
       h += '<div id="status-chips" class="chips">';
-      h += '<button id="map-toggle" class="map-toggle" type="button" title="' + t('collapse') + '" aria-label="' + t('collapse') + '" aria-expanded="true">' +
-        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5 8.8 3l6.4 2.5L20.5 3v15.5L15.2 21l-6.4-2.5L3.5 21V5.5Z"/><path d="M8.8 3v15.5M15.2 5.5V21"/></svg></button>';
-      h += '<div id="chip-conn" class="chip chip-conn"></div>';
+      h += '<div id="chip-conn" class="chip chip-conn clickable" title="' + t('collapse') + '"></div>';
       h += '<div id="chip-pot" class="chip chip-pot clickable" title="' + t('my_island_hint') + '"></div>';
       h += '<div id="chips-active" class="chips-active"></div>';
       h += '</div>';
@@ -192,7 +190,7 @@
       this.updateChips();
       this.updateMapVisible();
 
-      document.getElementById('map-toggle').addEventListener('click', function () { App.toggleCollapse(); });
+      document.getElementById('chip-conn').addEventListener('click', function () { App.toggleCollapse(); });
       document.getElementById('chip-pot').addEventListener('click', function (e) {
         e.stopPropagation();
         App.showMyIsland();
@@ -253,6 +251,8 @@
     toggleCollapse: function () {
       this.collapsed = !this.collapsed;
       OC.Settings.set('collapsed', this.collapsed);
+      var conn = document.getElementById('chip-conn');
+      if (conn) conn.title = t(this.collapsed ? 'expand' : 'collapse');
       this.updateMapVisible();
     },
 
@@ -897,13 +897,6 @@
       var toasts = document.getElementById('toasts');
       if (toasts) toasts.style.display = outside ? 'none' : '';
       app.classList.toggle('no-map', this.collapsed);
-      var toggle = document.getElementById('map-toggle');
-      if (toggle) {
-        var label = t(this.collapsed ? 'expand' : 'collapse');
-        toggle.title = label;
-        toggle.setAttribute('aria-label', label);
-        toggle.setAttribute('aria-expanded', this.collapsed ? 'false' : 'true');
-      }
       this.updateRadar();
     },
 
@@ -919,6 +912,7 @@
       this.openPanel = null;
       State.detailId = null; State.detail = null; State.detailLocating = false;
       document.getElementById('popover').classList.add('hidden');
+      this.updateMapPlacement();
     },
 
     renderPanel: function () {
@@ -933,6 +927,7 @@
       pop.classList.toggle('compact', this.openPanel === 'dcpots');
       var newBody = pop.querySelector('.panel-body');
       if (newBody && scroll) newBody.scrollTop = scroll;
+      this.updateMapPlacement();
     },
 
     // The top Pot timer opens local-island details. Until strict identification succeeds,
@@ -945,6 +940,7 @@
       var pop = document.getElementById('popover');
       pop.classList.remove('hidden');
       OC.UI.renderBattlePanel(pop, null, null, true);
+      this.updateMapPlacement();
       this.locateMyIslandFast(true);
       this.fetchDc(true);
     },
@@ -954,6 +950,7 @@
       this.openPanel = 'battle';
       document.getElementById('popover').classList.remove('hidden');
       OC.UI.renderBattlePanel(document.getElementById('popover'), null, id); // Empty detail state while loading.
+      this.updateMapPlacement();
       var request = rowId ? OC.Api.fetchTrackerRow(rowId) : OC.Api.fetchTracker(id);
       request.then(function (rec) {
         if (!rec) return;
@@ -986,6 +983,7 @@
       }
       var conn = document.getElementById('chip-conn');
       if (conn) {
+        conn.title = t(this.collapsed ? 'expand' : 'collapse');
         var c = OC.Overlay.connected;
         var zone = c ? (OC.Overlay.inOccult ? t('in_occult') : (OC.Overlay.zoneName || t('not_in_occult'))) : t('disconnected');
         conn.innerHTML = '<span class="dot ' + (c ? 'ok' : 'off') + '"></span>' + OC.UI.esc(zone);
@@ -1464,8 +1462,13 @@
       var app = document.getElementById('app');
       var appRect = app && app.getBoundingClientRect ? app.getBoundingClientRect() : null;
       var appTop = appRect && isFinite(appRect.top) ? Number(appRect.top) : 0;
+      var appLeft = appRect && isFinite(appRect.left) ? Number(appRect.left) : 0;
+      var appRight = appRect && isFinite(appRect.right) ? Number(appRect.right) :
+        appLeft + Number(appRect && appRect.width || 0);
       var noMap = !!(app && app.classList && app.classList.contains && app.classList.contains('no-map'));
       var topEdge = 0;
+      var leftEdge = 0;
+      var rightInset = 56;
 
       function includeTop(element) {
         if (!element) return;
@@ -1477,13 +1480,37 @@
         topEdge = Math.max(topEdge, edge);
       }
 
+      function includeLeft(element) {
+        if (!element || (element.classList && element.classList.contains && element.classList.contains('hidden'))) return;
+        var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : null;
+        var edge = rect && isFinite(rect.right)
+          ? Number(rect.right) - appLeft
+          : Number(element.offsetLeft || 0) + Number(element.offsetWidth || 0);
+        leftEdge = Math.max(leftEdge, edge + 8);
+      }
+
+      function includeRight(element) {
+        if (!element || (element.classList && element.classList.contains && element.classList.contains('hidden'))) return;
+        var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : null;
+        if (rect && isFinite(rect.left) && appRight > appLeft) {
+          rightInset = Math.max(rightInset, appRight - Number(rect.left) + 8);
+        }
+      }
+
       includeTop(document.getElementById('status-chips'));
       if (noMap && OC.Settings.get('radarPinned')) includeTop(document.getElementById('radar-panel'));
+      if (!noMap) {
+        includeLeft(document.getElementById('guide-stack'));
+        includeLeft(document.getElementById('radar-panel'));
+        includeRight(document.getElementById('popover'));
+      }
 
       var top = topEdge > 0 ? Math.max(0, Math.ceil(topEdge + 8)) : 0;
       var bottom = 0;
       layer.style.top = top + 'px';
       layer.style.bottom = bottom + 'px';
+      layer.style.left = (noMap ? 0 : Math.ceil(leftEdge)) + 'px';
+      layer.style.right = (noMap ? 56 : Math.ceil(rightInset)) + 'px';
       var routeDock = document.getElementById('route-dock');
       if (routeDock && routeDock.style) {
         var layerRect = !noMap && layer.getBoundingClientRect ? layer.getBoundingClientRect() : null;
