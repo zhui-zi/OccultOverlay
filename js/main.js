@@ -170,7 +170,9 @@
       var h = '';
       h += '<div id="mapLayer" class="map-layer"></div>';
       h += '<div id="status-chips" class="chips">';
-      h += '<div id="chip-conn" class="chip chip-conn clickable" title="' + t('collapse') + '"></div>';
+      h += '<button id="map-toggle" class="map-toggle" type="button" title="' + t('collapse') + '" aria-label="' + t('collapse') + '" aria-expanded="true">' +
+        '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5.5 8.8 3l6.4 2.5L20.5 3v15.5L15.2 21l-6.4-2.5L3.5 21V5.5Z"/><path d="M8.8 3v15.5M15.2 5.5V21"/></svg></button>';
+      h += '<div id="chip-conn" class="chip chip-conn"></div>';
       h += '<div id="chip-pot" class="chip chip-pot clickable" title="' + t('my_island_hint') + '"></div>';
       h += '<div id="chips-active" class="chips-active"></div>';
       h += '</div>';
@@ -190,7 +192,7 @@
       this.updateChips();
       this.updateMapVisible();
 
-      document.getElementById('chip-conn').addEventListener('click', function () { App.toggleCollapse(); });
+      document.getElementById('map-toggle').addEventListener('click', function () { App.toggleCollapse(); });
       document.getElementById('chip-pot').addEventListener('click', function (e) {
         e.stopPropagation();
         App.showMyIsland();
@@ -251,8 +253,6 @@
     toggleCollapse: function () {
       this.collapsed = !this.collapsed;
       OC.Settings.set('collapsed', this.collapsed);
-      var conn = document.getElementById('chip-conn');
-      if (conn) conn.title = t(this.collapsed ? 'expand' : 'collapse');
       this.updateMapVisible();
     },
 
@@ -897,6 +897,13 @@
       var toasts = document.getElementById('toasts');
       if (toasts) toasts.style.display = outside ? 'none' : '';
       app.classList.toggle('no-map', this.collapsed);
+      var toggle = document.getElementById('map-toggle');
+      if (toggle) {
+        var label = t(this.collapsed ? 'expand' : 'collapse');
+        toggle.title = label;
+        toggle.setAttribute('aria-label', label);
+        toggle.setAttribute('aria-expanded', this.collapsed ? 'false' : 'true');
+      }
       this.updateRadar();
     },
 
@@ -979,7 +986,6 @@
       }
       var conn = document.getElementById('chip-conn');
       if (conn) {
-        conn.title = t(this.collapsed ? 'expand' : 'collapse');
         var c = OC.Overlay.connected;
         var zone = c ? (OC.Overlay.inOccult ? t('in_occult') : (OC.Overlay.zoneName || t('not_in_occult'))) : t('disconnected');
         conn.innerHTML = '<span class="dot ' + (c ? 'ok' : 'off') + '"></span>' + OC.UI.esc(zone);

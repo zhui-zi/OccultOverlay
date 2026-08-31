@@ -398,6 +398,9 @@ assert.ok(railRule, 'right-side control rail style must exist');
 assert.match(railRule[1], /background:\s*rgba\(0,\s*0,\s*0,\s*0\.01\)/,
   'the control rail must keep a nonzero alpha hit target for locked Browsingway overlays');
 assert.match(styles, /\.rbtn-icon\s*\{[^}]*width:\s*30px[^}]*height:\s*30px/, 'rail icons must fit inside the circular controls');
+assert.match(styles, /\.map-toggle\s*\{[^}]*width:\s*32px[^}]*height:\s*32px/, 'the map toggle must remain compact');
+assert.match(styles, /#app\.no-map \.map-toggle\s*\{[^}]*background:\s*var\(--accent\)/,
+  'collapsed mode must keep a clear map expansion affordance');
 assert.doesNotMatch(styles, /\.rail-tool-group\s*\{/,
   'the survey, patrol, and CN pot controls must use the normal rail layout');
 assert.match(styles, /\.rbtn\[data-layer="potN"\]\s*\{[^}]*--pot-label:\s*'N'/,
@@ -412,13 +415,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=145/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=145/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=145/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=145') < index.indexOf('js/treasure.js?v=145'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=145') < index.indexOf('js/route.js?v=145'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=145') < index.indexOf('js/map.js?v=145'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=145') < index.indexOf('js/map.js?v=145'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=146/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=146/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=146/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=146') < index.indexOf('js/treasure.js?v=146'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=146') < index.indexOf('js/route.js?v=146'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=146') < index.indexOf('js/map.js?v=146'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=146') < index.indexOf('js/map.js?v=146'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
@@ -442,6 +445,8 @@ const i18nSource = fs.readFileSync(require.resolve('../js/i18n.js'), 'utf8');
   assert.match(i18nSource, new RegExp(name), name + ' must use the local Dalamud game name');
 });
 assert.match(mainSource, /data-treasure-close[\s\S]+?OC\.Treasure\.dismiss/, 'the treasure close button must dismiss only the current guide');
+assert.match(mainSource, /id="map-toggle"[\s\S]+?aria-expanded="true"/, 'the status bar must expose an accessible map toggle');
+assert.match(mainSource, /getElementById\('map-toggle'\)[\s\S]+?App\.toggleCollapse/, 'the map toggle must control compact mode');
 assert.match(mainSource, /data-route-close[\s\S]+?OC\.Route\.pause/, 'the patrol close button must pause only its guide');
 assert.match(mainSource, /id="guide-stack"[\s\S]+?id="treasure-guide"[\s\S]+?id="route-dock"[\s\S]+?id="route-guide"/,
   'Magic Pot guidance must float while patrol guidance uses a separate bottom dock');
