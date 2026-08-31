@@ -1469,6 +1469,8 @@
       var topEdge = 0;
       var leftEdge = 0;
       var rightInset = 56;
+      var bottom = 0;
+      var radarDockBottom = false;
 
       function includeTop(element) {
         if (!element) return;
@@ -1501,12 +1503,36 @@
       if (noMap && OC.Settings.get('radarPinned')) includeTop(document.getElementById('radar-panel'));
       if (!noMap) {
         includeLeft(document.getElementById('guide-stack'));
-        includeLeft(document.getElementById('radar-panel'));
         includeRight(document.getElementById('popover'));
+
+        var radar = document.getElementById('radar-panel');
+        var radarVisible = !!(radar && (!radar.classList || !radar.classList.contains('hidden')));
+        if (radarVisible) {
+          var radarRect = radar.getBoundingClientRect ? radar.getBoundingClientRect() : null;
+          var radarRight = radarRect && isFinite(radarRect.right)
+            ? Number(radarRect.right) - appLeft + 8
+            : Number(radar.offsetLeft || 0) + Number(radar.offsetWidth || 0) + 8;
+          var radarHeight = radarRect && isFinite(radarRect.height)
+            ? Number(radarRect.height)
+            : Number(radar.offsetHeight || 0);
+          var top = topEdge > 0 ? Math.max(0, Math.ceil(topEdge + 8)) : 0;
+          var appHeight = appRect && isFinite(appRect.height) ? Number(appRect.height) : 0;
+          var availableWidth = Math.max(0, appRight - appLeft - rightInset);
+          var availableHeight = Math.max(0, appHeight - top);
+          var sideLeft = Math.max(leftEdge, radarRight);
+          var sideMapSize = Math.min(Math.max(0, availableWidth - sideLeft), availableHeight);
+          var bottomInset = Math.ceil(radarHeight + 16);
+          var bottomMapSize = Math.min(Math.max(0, availableWidth - leftEdge), Math.max(0, availableHeight - bottomInset));
+          if (bottomMapSize > sideMapSize) {
+            bottom = bottomInset;
+            radarDockBottom = true;
+          } else {
+            leftEdge = sideLeft;
+          }
+        }
       }
 
       var top = topEdge > 0 ? Math.max(0, Math.ceil(topEdge + 8)) : 0;
-      var bottom = 0;
       layer.style.top = top + 'px';
       layer.style.bottom = bottom + 'px';
       layer.style.left = (noMap ? 0 : Math.ceil(leftEdge)) + 'px';
@@ -1520,6 +1546,10 @@
         } else {
           routeDock.style.top = '';
         }
+      }
+      var radarPanel = document.getElementById('radar-panel');
+      if (!noMap && radarPanel && radarPanel.style) {
+        radarPanel.classList.toggle('dock-bottom', radarDockBottom);
       }
       return top;
     },

@@ -412,13 +412,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=147/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=147/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=147/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=147') < index.indexOf('js/treasure.js?v=147'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=147') < index.indexOf('js/route.js?v=147'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=147') < index.indexOf('js/map.js?v=147'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=147') < index.indexOf('js/map.js?v=147'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=148/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=148/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=148/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=148') < index.indexOf('js/treasure.js?v=148'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=148') < index.indexOf('js/route.js?v=148'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=148') < index.indexOf('js/map.js?v=148'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=148') < index.indexOf('js/map.js?v=148'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
@@ -447,8 +447,8 @@ assert.match(mainSource, /id="guide-stack"[\s\S]+?id="treasure-guide"[\s\S]+?id=
   'Magic Pot guidance must float while patrol guidance uses a separate bottom dock');
 assert.match(mainSource, /includeLeft\(document\.getElementById\('guide-stack'\)\)/,
   'Magic Pot guidance must reserve a left-side map safe area');
-assert.match(mainSource, /includeLeft\(document\.getElementById\('radar-panel'\)\)/,
-  'the radar must reserve the same left-side map safe area');
+assert.match(mainSource, /bottomMapSize\s*>\s*sideMapSize/,
+  'the radar must choose the dock that preserves the larger map');
 assert.match(mainSource, /includeRight\(document\.getElementById\('popover'\)\)/,
   'open detail panels must reserve a right-side map safe area');
 assert.match(mainSource, /renderedMapSize[\s\S]+?routeDock\.style\.top/,
@@ -491,6 +491,7 @@ const radarHost = {
   classList: {
     add(name) { radarClasses.add(name); },
     remove(name) { radarClasses.delete(name); },
+    toggle(name, enabled) { if (enabled) radarClasses.add(name); else radarClasses.delete(name); },
     contains(name) { return radarClasses.has(name); },
   },
   getBoundingClientRect() {
@@ -523,20 +524,22 @@ const mapHost = {
   style: {},
   getBoundingClientRect() {
     const top = Number.parseFloat(this.style.top || '0') || 0;
+    const bottomInset = Number.parseFloat(this.style.bottom || '0') || 0;
     const left = Number.parseFloat(this.style.left || '0') || 0;
     const right = Number.parseFloat(this.style.right || '56') || 56;
-    return { top, bottom: 720, left, right: 800 - right, width: 800 - left - right, height: 720 - top };
+    return { top, bottom: 720 - bottomInset, left, right: appWidth - right, width: appWidth - left - right, height: 720 - top - bottomInset };
   },
 };
+let appWidth = 1280;
 let popoverHidden = true;
 const popoverHost = {
   classList: { contains(name) { return name === 'hidden' && popoverHidden; } },
-  getBoundingClientRect() { return { top: 52, bottom: 712, left: 452, right: 792, width: 340, height: 660 }; },
+  getBoundingClientRect() { return { top: 52, bottom: 712, left: appWidth - 348, right: appWidth - 8, width: 340, height: 660 }; },
 };
 let noMap = false;
 const appHost = {
   classList: { contains(name) { return name === 'no-map' && noMap; } },
-  getBoundingClientRect() { return { top: 0, left: 0, right: 800, width: 800, height: 720 }; },
+  getBoundingClientRect() { return { top: 0, left: 0, right: appWidth, width: appWidth, height: 720 }; },
 };
 const radarTarget = {
   id: '40000001', kind: 'silver', slot: 1, labelKey: 'radar_silver',
@@ -557,6 +560,7 @@ sandbox.OC.Radar.targets = () => [radarTarget];
 sandbox.OC.App.updateRadar();
 assert.equal(radarClasses.has('hidden'), false);
 assert.equal(mapHost.style.left, '264px', 'a visible radar must reserve map space on the left');
+assert.equal(mapHost.style.bottom, '0px', 'a wide overlay must keep the full map height');
 assert.match(radarHost.innerHTML, /transform:rotate\(73\.2deg\)/, 'radar arrows must use the exact live bearing');
 assert.match(radarHost.innerHTML, />East</);
 assert.match(radarHost.innerHTML, />42\.4 m</);
@@ -594,6 +598,12 @@ assert.equal(mapHost.style.right, '56px', 'the control rail must retain its map 
 sandbox.OC.Radar.targets = () => [radarTarget];
 sandbox.OC.App.updateRadar();
 assert.equal(radarClasses.has('hidden'), false, 'targets must remain visible while the map is expanded');
+appWidth = 600;
+sandbox.OC.App.updateRadarPlacement();
+assert.equal(mapHost.style.left, '0px', 'a narrow overlay must not sacrifice map width for radar');
+assert.equal(mapHost.style.bottom, '96px', 'a narrow overlay must dock radar below the map');
+assert.equal(radarClasses.has('dock-bottom'), true);
+appWidth = 1280;
 guideStackHidden = false;
 guideStackHeight = 100;
 sandbox.OC.App.updateRadarPlacement();
@@ -601,13 +611,14 @@ assert.equal(radarHost.style.top, '', 'an active Magic Pot guide must not move t
 assert.equal(mapHost.style.top, '46px', 'an active Magic Pot guide must preserve the map top edge');
 assert.equal(mapHost.style.bottom, '0px');
 assert.equal(mapHost.style.left, '264px', 'guidance and radar panels must share one left-side map safe area');
+assert.equal(radarClasses.has('dock-bottom'), false);
 guideStackHeight = 208;
 routeDockHidden = false;
 routeDockHeight = 208;
 sandbox.OC.App.updateRadarPlacement();
 assert.equal(mapHost.style.top, '46px', 'the patrol dock must not move the top edge of the map');
 assert.equal(mapHost.style.bottom, '0px', 'the patrol guide must not resize the map');
-assert.equal(routeDockHost.style.top, '534px', 'the patrol guide must begin below the rendered safe-area map');
+assert.equal(routeDockHost.style.top, '728px', 'the patrol guide must begin below the rendered safe-area map');
 guideStackHidden = true;
 sandbox.OC.Radar.targets = () => [];
 sandbox.OC.App.updateRadar();
