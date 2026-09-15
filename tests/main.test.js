@@ -412,13 +412,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=148/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=148/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=148/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=148') < index.indexOf('js/treasure.js?v=148'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=148') < index.indexOf('js/route.js?v=148'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=148') < index.indexOf('js/map.js?v=148'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=148') < index.indexOf('js/map.js?v=148'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=149/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=149/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=149/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=149') < index.indexOf('js/treasure.js?v=149'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=149') < index.indexOf('js/route.js?v=149'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=149') < index.indexOf('js/map.js?v=149'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=149') < index.indexOf('js/map.js?v=149'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
@@ -1034,6 +1034,7 @@ assert.equal(updateOnlyPot.local, true, 'a strict-island cloud spawn may anchor 
 sandbox.OC.App._localPot = { 2072: { active: false, spawnEpoch: 100, deathEpoch: 110, lastSeen: 110 } };
 assert.equal(sandbox.OC.App.localPotInfo().side, 'north');
 assert.equal(sandbox._lastPotMerge.local.length, 1, 'an exact local Add must drive North Horn timing');
+
 
 sandbox.OC.App._island = {
   ce: [],

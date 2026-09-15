@@ -106,7 +106,9 @@
 
   // cactbot/IINACT FateWatcher packets are island-wide and immediate. A live Add may
   // identify an instance; Update proves only liveness.
-  var SUBSCRIBE = ['ChangeZone', 'ChangePrimaryPlayer', 'LogLine', 'onFateEvent'];
+  // FateWatcher is not registered by current OverlayPlugin builds. FateDirector
+  // and CEDirector records arrive through LogLine and cover the required state.
+  var SUBSCRIBE = ['ChangeZone', 'ChangePrimaryPlayer', 'LogLine'];
 
   var ws = null;
   var wsUrl = null;

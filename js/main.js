@@ -893,9 +893,10 @@
       var app = document.getElementById('app'); if (!app) return;
       // Disconnected standalone mode remains visible for debugging.
       var outside = OC.Overlay.connected && !OC.Overlay.inOccult;
-      app.style.display = outside ? 'none' : '';
+      var hideOutside = outside && OC.Overlay.territoryId != null && !!OC.Overlay.zoneName;
+      app.style.display = hideOutside ? 'none' : '';
       var toasts = document.getElementById('toasts');
-      if (toasts) toasts.style.display = outside ? 'none' : '';
+      if (toasts) toasts.style.display = hideOutside ? 'none' : '';
       app.classList.toggle('no-map', this.collapsed);
       this.updateRadar();
     },
@@ -1317,6 +1318,25 @@
       });
 
       var merged = OC.Pots.merge(cloud || [], localHistory);
+      // A trusted local director transition is newer than delayed cloud data.
+      // Keep its anchor/death state so polling cannot change the side or countdown.
+      Object.keys(local).forEach(function (key) {
+        var id = Number(key), observation = local[key];
+        if (!observation.spawnTrusted || !observation.spawnEpoch) return;
+        var localEntry = {
+          fate_id: id,
+          spawn_time: Number(observation.spawnEpoch),
+          death_time: observation.active ? -1 : Number(observation.deathEpoch || observation.lastSeen || now()),
+          last_seen: Number(observation.lastSeen || now())
+        };
+        var replaced = false;
+        merged = merged.map(function (entry) {
+          if (Number(entry.fate_id) !== id) return entry;
+          replaced = true;
+          return localEntry;
+        });
+        if (!replaced) merged.push(localEntry);
+      });
       var status = OC.Pots.status(merged, now());
 
       // A post-reload Update proves liveness and side, not spawn time; never derive a cycle anchor from it.
@@ -1652,6 +1672,12 @@
       OC.Overlay.on('memActive', function (id, active, detail) {
         detail = detail || {};
         var observedAt = Number(detail.observedAt) || now();
+        if (!active) {
+          App._alerted = App._alerted || {};
+          delete App._alerted['ce:' + id];
+          delete App._alerted['fate:' + id];
+          delete App._alerted['pot:' + id];
+        }
         if (OC.POTS[id]) {
           App._localPot = App._localPot || {};
           var observation = App._localPot[id] = App._localPot[id] || {};

@@ -11,6 +11,7 @@ function loadOverlay(search) {
   const intervalDelays = [];
   const timeouts = [];
   let websocketCount = 0;
+  let lastWebSocket = null;
   let nowMs = Date.now();
 
   class ClockDate extends Date {
@@ -22,12 +23,14 @@ function loadOverlay(search) {
       this.url = url;
       this.readyState = 0;
       this.listeners = {};
+      this.sent = [];
       websocketCount++;
+      lastWebSocket = this;
     }
     addEventListener(name, cb) {
       (this.listeners[name] = this.listeners[name] || []).push(cb);
     }
-    send() {}
+    send(message) { this.sent.push(JSON.parse(message)); }
     emit(name, data) {
       if (name === 'open') this.readyState = 1;
       if (name === 'close') this.readyState = 3;
@@ -70,7 +73,8 @@ function loadOverlay(search) {
     intervalDelays,
     timeouts,
     advanceTime(ms) { nowMs += ms; },
-    get websocketCount() { return websocketCount; }
+    get websocketCount() { return websocketCount; },
+    get websocket() { return lastWebSocket; }
   };
 }
 
@@ -91,6 +95,10 @@ ws.sandbox.OverlayPluginApi = {
 };
 ws.sandbox.OC.Overlay.start();
 assert.equal(ws.websocketCount, 1);
+ws.websocket.emit('open');
+assert.deepEqual(ws.websocket.sent.map((message) => message.events[0]), [
+  'ChangeZone', 'ChangePrimaryPlayer', 'LogLine',
+], 'only events registered by OverlayPlugin should be subscribed');
 assert.equal(ws.intervals.length, 1); // Position polling only; no legacy poller.
 assert.equal(ws.intervalDelays[0], 250, 'the live position scheduler must react within 250 ms');
 
