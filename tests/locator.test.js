@@ -30,7 +30,7 @@ const sandbox = {
     POTS: {},
     MAP: { territory: 1346 },
     Overlay: {
-      playerDc: 103,
+      playerDc: 101,
       territoryId: 1346,
       connected: true,
       inOccult: true,
@@ -44,11 +44,15 @@ const sandbox = {
     Pots: {
       contextFingerprint(dc, fateId, epoch) {
         assert.deepEqual([fateId, epoch], [2074, 123456]);
-        return dc === 103 ? fingerprint : 'D'.repeat(64);
+        if (dc === 101) return fingerprint;
+        if (dc === 102) return 'E'.repeat(64);
+        if (dc === 103) return 'F'.repeat(64);
+        if (dc === 104) return '9'.repeat(64);
+        return 'D'.repeat(64);
       },
       contextFingerprints(dc, fateId, epoch) {
         assert.deepEqual([fateId, epoch], [2074, 123456]);
-        return [dc === 103 ? fingerprint : 'D'.repeat(64)];
+        return [this.contextFingerprint(dc, fateId, epoch)];
       },
       islandList(rows) {
         return rows.map(row => ({
@@ -60,10 +64,18 @@ const sandbox = {
         }));
       },
       matchIsland(islands, evidence, dc) {
-        return islands.find(item =>
-          item.dc === dc &&
+        const cn = [101, 102, 103, 104];
+        const sameScope = (a, b) => (cn.includes(a) && cn.includes(b)) || a === b;
+        const primary = islands.find(item =>
+          sameScope(item.dc, dc) &&
           item.territory === evidence.territory &&
-          evidence.fingerprints.includes(item.fingerprint)
+          (evidence.fingerprints || []).includes(item.fingerprint)
+        );
+        if (primary) return primary;
+        return islands.find(item =>
+          sameScope(item.dc, dc) &&
+          item.territory === evidence.territory &&
+          (evidence.legacyFingerprints || []).includes(item.fingerprint)
         ) || null;
       },
       matchSnapshotIsland() {
@@ -89,7 +101,7 @@ const sandbox = {
           id: 42,
           tracker_id: 'mine',
           territory: 1346,
-          datacenter: 103,
+          datacenter: 101,
           last_fate: fingerprint,
           last_update: 123500,
           encounter_history: '[]',
@@ -186,16 +198,16 @@ for (const file of ['js/history.js', 'js/main.js']) {
   assert.deepEqual(requested, {
     fingerprints: [fingerprint],
     territory: 1346,
-    dc: 103,
+    dc: 101,
   });
   assert.equal(sandbox.OC.App.myIslandRowId, 42);
   assert.equal(sandbox.OC.App.myIslandId, 'mine');
   assert.equal(applied.id, 'mine');
   assert.equal(applied.record.id, 42);
-  assert.equal(sandbox.OC.App.myIslandDatacenter, 103);
+  assert.equal(sandbox.OC.App.myIslandDatacenter, 101);
   assert.equal(sandbox.OC.App.myIslandTerritory, 1346);
   assert.equal(sandbox.OC.App._bindingConfirmed, true, 'strict matching must latch confirmed binding state');
-  assert.equal(fingerprintFetchCalls, 1, 'fast matching must use the fingerprint response without another fetch');
+  assert.equal(fingerprintFetchCalls, 1, 'canonical 101 match must succeed in one request without legacy fallback');
   clearTimeout(sandbox.OC.App._uploadTimer);
   sandbox.OC.App._uploadTimer = null;
   sandbox.OC.App._pendingUploadFingerprint = '';
@@ -206,7 +218,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
     id: 99,
     tracker_id: 'other-island',
     territory: 1346,
-    datacenter: 103,
+    datacenter: 101,
     last_fate: secondFingerprint,
     last_update: 123501,
     encounter_history: '[]',
@@ -217,15 +229,15 @@ for (const file of ['js/history.js', 'js/main.js']) {
     fingerprints: [secondFingerprint],
     events: [],
     territory: 1346,
-  }, 103);
+  }, 101);
   assert.equal(mismatched, null, 'a bound instance must reject a different row');
   assert.equal(applied, appliedBeforeMismatch);
   assert.equal(sandbox.OC.App.myIslandRowId, 42);
 
-  sandbox.OC.Overlay.playerDc = 101;
-  assert.equal(sandbox.OC.App.resolveMyIsland(), null, 'a datacenter change must release the old binding');
+  sandbox.OC.Overlay.playerDc = 3;
+  assert.equal(sandbox.OC.App.resolveMyIsland(), null, 'switching to another region/DC must release the old binding');
   assert.equal(sandbox.OC.App.myIslandRowId, null);
-  sandbox.OC.Overlay.playerDc = 103;
+  sandbox.OC.Overlay.playerDc = 101;
 
   sandbox.OC.App.myIslandId = null;
   sandbox.OC.App.myIslandRowId = null;
@@ -291,7 +303,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
     createCalls += 1;
     assert.equal(record.last_fate, secondFingerprint);
     assert.equal(record.territory, 1346);
-    assert.equal(record.datacenter, 103);
+    assert.equal(record.datacenter, 101);
     assert.equal(record.tracker_type, 1);
     const fates = JSON.parse(record.fate_history);
     assert.equal(fates[0].spawn_time, 123456);
@@ -299,7 +311,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
       id: 77,
       tracker_id: 'new-island',
       territory: 1346,
-      datacenter: 103,
+      datacenter: 101,
       last_fate: secondFingerprint,
       last_update: 123501,
       encounter_history: record.encounter_history,
@@ -312,7 +324,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
     fingerprints: ['C'.repeat(64)],
     events: [],
     territory: 1346,
-    dc: 103,
+    dc: 101,
     generation: sandbox.OC.App._locateGeneration || 0,
   };
   const firstMissing = {
@@ -320,7 +332,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
     fingerprints: [secondFingerprint],
     events: [],
     territory: 1346,
-    dc: 103,
+    dc: 101,
     generation: sandbox.OC.App._locateGeneration || 0,
   };
   const secondMissing = {
@@ -328,7 +340,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
     fingerprints: [secondFingerprint],
     events: [],
     territory: 1346,
-    dc: 103,
+    dc: 101,
     generation: sandbox.OC.App._locateGeneration || 0,
   };
   assert.equal(await sandbox.OC.App.checkOrCreateIsland(unrelatedMissing), false);
@@ -352,7 +364,7 @@ for (const file of ['js/history.js', 'js/main.js']) {
       id: rowId,
       tracker_id: 'new-island',
       territory: 1346,
-      datacenter: 103,
+      datacenter: 101,
       last_fate: record.last_fate,
       last_update: 123502,
       encounter_history: record.encounter_history,
@@ -363,6 +375,75 @@ for (const file of ['js/history.js', 'js/main.js']) {
   sandbox.OC.App._pendingUploadFingerprint = secondFingerprint;
   assert.equal(await sandbox.OC.App.flushIslandUpload(), true);
   assert.equal(updatedRowId, 77, 'updates must target the bound database row');
+
+  // Legacy CN fallback: when canonical 101 misses, locate falls back to legacy 102-104,
+  // preserves the legacy row's datacenter on PATCH, and promotes once a canonical 101 row appears.
+  sandbox.OC.App.releaseIslandBinding();
+  sandbox.OC.App._islands = [];
+  sandbox.OC.App._dcRows = [];
+  const legacyQueriedDcs = [];
+  const legacyFp103 = 'F'.repeat(64);
+  const legacyRow = {
+    id: 88,
+    tracker_id: 'legacy-103',
+    territory: 1346,
+    datacenter: 103,
+    last_fate: legacyFp103,
+    last_update: 123505,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([
+      { fate_id: 2074, spawn_time: 123456, death_time: 123500, last_seen: 123500 },
+      { fate_id: 2075, spawn_time: 123000, death_time: 123100, last_seen: 123100 },
+      { fate_id: 2076, spawn_time: 122500, death_time: 122600, last_seen: 122600 },
+    ]),
+    pot_history: '[]',
+  };
+  sandbox.OC.Api.fetchIslandByFingerprints = function (_fps, _territory, dc) {
+    legacyQueriedDcs.push(dc);
+    return Promise.resolve(dc === 103 ? [legacyRow] : []);
+  };
+  assert.equal(await sandbox.OC.App.locateMyIslandFast(true), true);
+  assert.deepEqual(legacyQueriedDcs, [101, 102, 103, 104],
+    'canonical miss must fall back to legacy CN datacenters 102-104');
+  assert.equal(sandbox.OC.App.myIslandRowId, 88);
+  assert.equal(sandbox.OC.App.myIslandDatacenter, 103);
+  clearTimeout(sandbox.OC.App._uploadTimer);
+  sandbox.OC.App._uploadTimer = null;
+  sandbox.OC.App._island = {
+    ce: [],
+    fate: JSON.parse(legacyRow.fate_history),
+    pot: [],
+  };
+  let legacyPatchRecord = null;
+  sandbox.OC.Api.updateIslandTracker = function (rowId, record) {
+    legacyPatchRecord = { rowId, record };
+    return Promise.resolve({
+      ...legacyRow,
+      last_fate: record.last_fate,
+      datacenter: record.datacenter,
+    });
+  };
+  sandbox.OC.App._pendingTrackerContext = sandbox.OC.App.trackerContext(2074, 123456);
+  assert.equal(await sandbox.OC.App.flushIslandUpload(), true);
+  assert.equal(legacyPatchRecord.rowId, 88);
+  assert.equal(legacyPatchRecord.record.datacenter, 103, 'patching a legacy row must preserve its datacenter');
+  assert.equal(legacyPatchRecord.record.last_fate, legacyFp103, 'patching a legacy row must hash with its datacenter');
+
+  // When a canonical 101 row appears for the exact same island, binding promotes cleanly to 101.
+  const canonicalRow = {
+    ...legacyRow,
+    id: 89,
+    tracker_id: 'canonical-101',
+    datacenter: 101,
+    last_fate: fingerprint,
+  };
+  assert.equal(
+    sandbox.OC.App.bindIslandRows([canonicalRow], sandbox.OC.App.instanceEvidence(), 101),
+    'canonical-101',
+    'a verified canonical 101 row must promote a legacy CN binding',
+  );
+  assert.equal(sandbox.OC.App.myIslandRowId, 89);
+  assert.equal(sandbox.OC.App.myIslandDatacenter, 101);
   console.log('locator tests passed');
 })().catch(function (error) {
   console.error(error);

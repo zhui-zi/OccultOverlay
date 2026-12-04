@@ -122,8 +122,22 @@ assert.equal(
   'mine'
 );
 assert.equal(
-  Pots.matchIsland(fingerprintIslands, { fingerprints: [expectedFingerprint], events: [] }, 102, 15),
-  null
+  Pots.matchIsland(fingerprintIslands, { fingerprints: [expectedFingerprint], events: [] }, 102, 15).id,
+  'mine',
+  'merged CN datacenters 101-104 must share one matching scope',
+);
+assert.equal(
+  Pots.matchIsland(fingerprintIslands, { fingerprints: [expectedFingerprint], events: [] }, 1, 15),
+  null,
+  'a global datacenter must never match a CN island',
+);
+const globalDcIslands = [
+  { id: 'elemental', rowId: 12, dc: 1, fingerprint: drFingerprint(1, 1962, 1720000000), activeEvents: [] },
+];
+assert.equal(
+  Pots.matchIsland(globalDcIslands, { fingerprints: [globalDcIslands[0].fingerprint], events: [] }, 2, 15),
+  null,
+  'distinct global datacenters must remain strictly isolated',
 );
 assert.equal(
   Pots.matchIsland(
@@ -434,5 +448,116 @@ assert.equal(
 );
 assert.equal(recoveredIsland.fingerprintFateId, 1962);
 assert.equal(recoveredIsland.fingerprintSpawnEpoch, 1720000000);
+
+// Cross-DC CN merge: AutoPopper (dc=101) and legacy OccultOverlay (dc=102) reporting the same island.
+const mergedEpoch = 1796402943;
+const cnCrossDcRows = [
+  {
+    id: 287467,
+    tracker_id: 'legacy-102',
+    territory: 1346,
+    datacenter: 102,
+    last_fate: drFingerprint(102, 2075, mergedEpoch),
+    last_update: mergedEpoch + 20,
+    fate: 2075,
+    fate_timestamp: mergedEpoch,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([pot(2075, mergedEpoch, -1, mergedEpoch + 20)]),
+    pot_history: JSON.stringify([pot(2073, mergedEpoch - 300, mergedEpoch - 200, mergedEpoch - 200)]),
+  },
+  {
+    id: 287466,
+    tracker_id: 'canonical-101',
+    territory: 1346,
+    datacenter: 101,
+    last_fate: drFingerprint(101, 2075, mergedEpoch),
+    last_update: mergedEpoch + 10,
+    fate: 2075,
+    fate_timestamp: mergedEpoch,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([pot(2075, mergedEpoch, -1, mergedEpoch + 10)]),
+    pot_history: JSON.stringify([pot(2073, mergedEpoch - 300, mergedEpoch - 200, mergedEpoch - 200)]),
+  },
+];
+const cnCrossOverview = Pots.dcOverview(cnCrossDcRows, mergedEpoch + 30);
+assert.equal(cnCrossOverview.length, 1, 'same-island rows split across CN 101 and 102 must collapse into one overview entry');
+assert.equal(cnCrossOverview[0].id, 'canonical-101', 'overview must prefer the canonical 101 row when both are fresh');
+assert.equal(cnCrossOverview[0].sources, 2);
+
+const cnCrossIslands = Pots.islandList(cnCrossDcRows, mergedEpoch + 30);
+assert.equal(
+  Pots.matchIsland(
+    cnCrossIslands,
+    {
+      territory: 1346,
+      fingerprint: drFingerprint(101, 2075, mergedEpoch),
+      fingerprints: [drFingerprint(101, 2075, mergedEpoch)],
+      legacyExactFingerprints: [drFingerprint(102, 2075, mergedEpoch)],
+      legacyFingerprints: [drFingerprint(102, 2075, mergedEpoch)],
+    },
+    101,
+    15,
+  ).id,
+  'canonical-101',
+  'matching must prefer the canonical 101 row over a legacy duplicate of the same island',
+);
+assert.equal(
+  Pots.matchIsland(
+    [cnCrossIslands[0]],
+    {
+      territory: 1346,
+      fingerprint: drFingerprint(101, 2075, mergedEpoch),
+      fingerprints: [drFingerprint(101, 2075, mergedEpoch)],
+      legacyExactFingerprints: [drFingerprint(102, 2075, mergedEpoch)],
+      legacyFingerprints: [drFingerprint(102, 2075, mergedEpoch)],
+    },
+    101,
+    15,
+  ).id,
+  'legacy-102',
+  'when only a legacy CN row exists, matching must still locate it',
+);
+
+// Corroborated pot+FATE dedup handles jittered or staggered reporters across CN DCs
+// while keeping distinct islands with coincidental pot spawns separate.
+const jitterRows = [
+  {
+    id: 300,
+    tracker_id: 'island-a-101',
+    territory: 1252,
+    datacenter: 101,
+    last_fate: drFingerprint(101, 1966, mergedEpoch),
+    last_update: mergedEpoch + 10,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([pot(1966, mergedEpoch, -1), pot(1972, mergedEpoch - 150, mergedEpoch - 50)]),
+    pot_history: JSON.stringify([pot(1976, mergedEpoch - 400, mergedEpoch - 300)]),
+  },
+  {
+    id: 301,
+    tracker_id: 'island-a-103-lagged',
+    territory: 1252,
+    datacenter: 103,
+    last_fate: drFingerprint(103, 1972, mergedEpoch - 149),
+    last_update: mergedEpoch + 5,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([pot(1972, mergedEpoch - 149, mergedEpoch - 49)]),
+    pot_history: JSON.stringify([pot(1976, mergedEpoch - 399, mergedEpoch - 299)]),
+  },
+  {
+    id: 302,
+    tracker_id: 'island-b-distinct',
+    territory: 1252,
+    datacenter: 101,
+    last_fate: drFingerprint(101, 1963, mergedEpoch - 10),
+    last_update: mergedEpoch + 12,
+    encounter_history: '[]',
+    fate_history: JSON.stringify([pot(1963, mergedEpoch - 10, -1)]),
+    pot_history: JSON.stringify([pot(1976, mergedEpoch - 398, mergedEpoch - 298)]),
+  },
+];
+const jitterOverview = Pots.dcOverview(jitterRows, mergedEpoch + 30);
+assert.equal(jitterOverview.length, 2, 'lagged cross-DC duplicate must merge while distinct islands stay separate');
+assert.equal(jitterOverview.find((item) => item.id === 'island-a-101').sources, 2);
+assert.equal(jitterOverview.find((item) => item.id === 'island-b-distinct').sources, 1);
 
 console.log('pots tests passed');

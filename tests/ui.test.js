@@ -22,12 +22,14 @@ const uiStrings = {
     route_aetheryte_sinking: 'Sinking Sanctuary',
     route_previous: 'Previous', route_restart: 'Replan', route_next: 'Next', route_continue: 'Continue',
     direction_north: 'North', direction_east: 'East', close: 'Close',
+    data_region_cn: 'China',
   },
   zh: {
     weakness: '弱点', tower: '两歧塔', last_seen: '上次', tower_predicted: '预计',
     ce_active: '进行中', pot_active: '进行中',
     tower_window: '预计可出现', tower_reduced: '已缩短',
     tower_upcoming: '完成后再缩短', tower_history: '历史间隔',
+    data_region_cn: '国服',
   },
 };
 const sandbox = {
@@ -174,6 +176,35 @@ sandbox.OC.UI.renderDcPots(overviewHost, [{
 }], false);
 assert.doesNotMatch(overviewHost.innerHTML, /class="dc-row/, 'an expired ETA must disappear immediately');
 assert.doesNotMatch(overviewHost.innerHTML, /pot_soon/, 'an expired ETA must not be shown as soon');
+
+sandbox.OC.UI.renderDcPots(overviewHost, [
+  {
+    id: 'cn-canonical',
+    rowId: 1010,
+    dc: 101,
+    alive: true,
+    nextEpoch: current + 1200,
+    etaSec: 1200,
+    anchorEpoch: current - 600,
+    side: 'north',
+    ago: 5,
+  },
+  {
+    id: 'cn-legacy',
+    rowId: 1030,
+    dc: 103,
+    alive: false,
+    nextEpoch: current + 900,
+    etaSec: 900,
+    anchorEpoch: current - 900,
+    side: 'south',
+    ago: 12,
+  },
+], false);
+assert.equal((overviewHost.innerHTML.match(/<span class="dc-name">国服<\/span>/g) || []).length, 2,
+  'all CN rows must display the unified CN label instead of retired sub-DC names');
+assert.match(overviewHost.innerHTML, /data-row-id="1010"/);
+assert.match(overviewHost.innerHTML, /data-row-id="1030"/);
 
 const guideClasses = new Set(['hidden']);
 const guideHost = {

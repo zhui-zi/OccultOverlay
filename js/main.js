@@ -15,8 +15,49 @@
     });
     return found;
   }
-  var CN_DCS = [101, 102, 103, 104];
+  var CN_PRIMARY_DC = OC.CN_PRIMARY_DC || 101;
+  var CN_DCS = (OC.CN_LEGACY_DCS || [101, 102, 103, 104]).slice();
   var GLOBAL_DCS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11];
+  function isCnDc(dc) {
+    return OC.isCnDatacenter ? OC.isCnDatacenter(dc) : CN_DCS.indexOf(Number(dc)) >= 0;
+  }
+  function normalizeDc(dc) {
+    if (OC.normalizeDatacenter) return OC.normalizeDatacenter(dc);
+    dc = Number(dc) || 0;
+    return isCnDc(dc) ? CN_PRIMARY_DC : dc;
+  }
+  function sameDcScope(a, b) {
+    if (OC.sameDatacenterScope) return OC.sameDatacenterScope(a, b);
+    a = normalizeDc(a);
+    b = normalizeDc(b);
+    return !!a && !!b && a === b;
+  }
+  function legacyCnDcs(dc) {
+    return isCnDc(dc)
+      ? CN_DCS.filter(function (id) { return id !== CN_PRIMARY_DC; })
+      : [];
+  }
+  function buildLegacyFingerprintQueries(dc, fateId, spawnEpoch, radius) {
+    if (!OC.Pots || !OC.Pots.contextFingerprint || !OC.Pots.contextFingerprints) return [];
+    return legacyCnDcs(dc).map(function (legacyDc) {
+      return {
+        dc: legacyDc,
+        exact: OC.Pots.contextFingerprint(legacyDc, fateId, spawnEpoch),
+        fingerprints: OC.Pots.contextFingerprints(legacyDc, fateId, spawnEpoch, radius)
+      };
+    }).filter(function (entry) {
+      return entry.fingerprints && entry.fingerprints.length;
+    });
+  }
+  function flattenLegacyFingerprints(queries) {
+    var out = [];
+    (queries || []).forEach(function (entry) {
+      (entry.fingerprints || []).forEach(function (hash) {
+        if (hash && out.indexOf(hash) < 0) out.push(hash);
+      });
+    });
+    return out;
+  }
   var TRACKER_VERSION = 'OccultOverlay-v73-dev';
   var HIGHLIGHT_REMOVE_GRACE_MS = 15000;
   var DIRECTOR_END_GRACE_MS = 7000;
@@ -291,8 +332,8 @@
         return !!OC.FATES[item.fateId];
       }).sort(function (a, b) { return b.spawnEpoch - a.spawnEpoch; });
       var latest = fateEvents[0];
-      var dc = Number(OC.Overlay.playerDc) || 0;
-      if (!this.isDatacenterInScope(dc)) dc = 0;
+      var rawDc = Number(OC.Overlay.playerDc) || 0;
+      var dc = this.isDatacenterInScope(rawDc) ? normalizeDc(rawDc) : 0;
       var territory = Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
       var key = latest && dc ? dc + ':' + latest.fateId + ':' + latest.spawnEpoch : '';
       if (this._evidenceKey !== key) {
@@ -303,10 +344,20 @@
         this._contextFingerprints = latest && dc
           ? OC.Pots.contextFingerprints(dc, latest.fateId, latest.spawnEpoch, 15)
           : [];
+        this._contextLegacyQueries = latest && dc
+          ? buildLegacyFingerprintQueries(dc, latest.fateId, latest.spawnEpoch, 15)
+          : [];
+        this._contextLegacyExactFingerprints = this._contextLegacyQueries.map(function (entry) {
+          return entry.exact;
+        }).filter(Boolean);
+        this._contextLegacyFingerprints = flattenLegacyFingerprints(this._contextLegacyQueries);
       }
       return {
         fingerprint: this._contextFingerprint || '',
         fingerprints: this._contextFingerprints || [],
+        legacyQueries: this._contextLegacyQueries || [],
+        legacyExactFingerprints: this._contextLegacyExactFingerprints || [],
+        legacyFingerprints: this._contextLegacyFingerprints || [],
         fingerprintQuality: latest ? String(latest.quality || 'observed') : '',
         events: events,
         ends: ends,
@@ -354,14 +405,19 @@
     },
 
     trackerContext: function (fateId, spawnEpoch) {
-      var dc = Number(OC.Overlay.playerDc) || 0;
+      var rawDc = Number(OC.Overlay.playerDc) || 0;
+      var dc = this.isDatacenterInScope(rawDc) ? normalizeDc(rawDc) : 0;
       var territory = Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
       fateId = Number(fateId) || 0;
       spawnEpoch = Number(spawnEpoch) || 0;
-      if (!dc || !this.isDatacenterInScope(dc) || !territory || !OC.FATES[fateId] || !spawnEpoch) return null;
+      if (!dc || !territory || !OC.FATES[fateId] || !spawnEpoch) return null;
+      var legacyQueries = buildLegacyFingerprintQueries(dc, fateId, spawnEpoch, 15);
       return {
         fingerprint: OC.Pots.contextFingerprint(dc, fateId, spawnEpoch),
         fingerprints: OC.Pots.contextFingerprints(dc, fateId, spawnEpoch, 15),
+        legacyQueries: legacyQueries,
+        legacyExactFingerprints: legacyQueries.map(function (entry) { return entry.exact; }).filter(Boolean),
+        legacyFingerprints: flattenLegacyFingerprints(legacyQueries),
         events: [{ fateId: fateId, spawnEpoch: spawnEpoch }],
         fateId: fateId,
         spawnEpoch: spawnEpoch,
@@ -376,9 +432,13 @@
     adoptTrustedFateContext: function (fateId, spawnEpoch) {
       var context = this.trackerContext(fateId, spawnEpoch);
       if (context && this.myIslandRowId) {
-        this.myIslandFingerprint = context.fingerprint;
+        var boundDc = Number(this.myIslandDatacenter) || context.dc;
+        var boundFingerprint = boundDc === context.dc || !OC.Pots || !OC.Pots.contextFingerprint
+          ? context.fingerprint
+          : OC.Pots.contextFingerprint(boundDc, fateId, spawnEpoch);
+        this.myIslandFingerprint = boundFingerprint;
         if (this._bindingConfirmed) {
-          this._bindingRolloverFingerprint = context.fingerprint;
+          this._bindingRolloverFingerprint = boundFingerprint;
           this._bindingRolloverUntil = Date.now() + BINDING_ROLLOVER_GRACE_MS;
         }
       }
@@ -387,7 +447,13 @@
 
     bindMatchedIsland: function (matched, record, confirmed) {
       if (!matched) return null;
-      if (this.myIslandRowId && Number(this.myIslandRowId) !== Number(matched.rowId)) {
+      var canPromoteCanonical = !!confirmed &&
+        !!this.myIslandRowId &&
+        Number(this.myIslandRowId) !== Number(matched.rowId) &&
+        isCnDc(this.myIslandDatacenter) &&
+        Number(this.myIslandDatacenter) !== CN_PRIMARY_DC &&
+        Number(matched.dc) === CN_PRIMARY_DC;
+      if (this.myIslandRowId && Number(this.myIslandRowId) !== Number(matched.rowId) && !canPromoteCanonical) {
         return null;
       }
       if (!record && this._previewIsland &&
@@ -407,14 +473,16 @@
       this.myIslandFingerprint = matched.fingerprint || '';
       this.myIslandId = matched.id || ('row:' + matched.rowId);
       this.myIslandDatacenter = Number(matched.dc) || Number(record && record.datacenter) ||
-        Number(OC.Overlay.playerDc) || 0;
+        normalizeDc(OC.Overlay.playerDc) || 0;
       this.myIslandTerritory = Number(matched.territory) || Number(record && record.territory) ||
         Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
       this._previewIsland = null;
       if (changed) {
         this._island = null;
-        this._potAlertedFor = null;
-        this._alerted = {};
+        if (!canPromoteCanonical) {
+          this._potAlertedFor = null;
+          this._alerted = {};
+        }
       }
       if (record) this.applyIslandRecord(record, this.myIslandId);
       return this.myIslandId;
@@ -423,7 +491,7 @@
     bindIslandRows: function (rows, evidence, dc) {
       if (!rows || !rows.length) return null;
       var direct = OC.Pots.islandList(rows);
-      var matched = OC.Pots.matchIsland(direct, evidence, dc, 15);
+      var matched = OC.Pots.matchIsland(direct, evidence, normalizeDc(dc), 15);
       if (!matched) return null;
       var directRows = {};
       direct.forEach(function (item) { directRows[item.rowId] = true; });
@@ -433,8 +501,13 @@
       var record = rows.filter(function (row) {
         return Number(row.id) === Number(matched.rowId);
       })[0];
+      var promotingCanonical = !!this.myIslandRowId &&
+        Number(this.myIslandRowId) !== Number(matched.rowId) &&
+        isCnDc(this.myIslandDatacenter) &&
+        Number(this.myIslandDatacenter) !== CN_PRIMARY_DC &&
+        Number(matched.dc) === CN_PRIMARY_DC;
       var confirmed = !!this._bindingConfirmed;
-      if (!this.myIslandRowId) {
+      if (!this.myIslandRowId || promotingCanonical) {
         var bindingStatus = this.islandBindingEvidenceStatus(
           this.instanceEvidence(),
           record && {
@@ -456,7 +529,7 @@
     // cannot distinguish concurrent islands or authorize a Pot countdown.
     resolveMyIsland: function () {
       var all = this._islands || [];
-      var pdc = OC.Overlay.playerDc;
+      var pdc = normalizeDc(OC.Overlay.playerDc);
       var evidence = this.instanceEvidence();
       if (this.myIslandRowId && !this.boundIslandScopeMatches()) {
         this.releaseIslandBinding();
@@ -470,9 +543,15 @@
       }
       var matched = OC.Pots.matchIsland(all, evidence, pdc, 15);
       if (matched) {
+        var promotingCanonical = !!this.myIslandRowId &&
+          Number(this.myIslandRowId) !== Number(matched.rowId) &&
+          isCnDc(this.myIslandDatacenter) &&
+          Number(this.myIslandDatacenter) !== CN_PRIMARY_DC &&
+          Number(matched.dc) === CN_PRIMARY_DC;
         var confirmed = !!this._bindingConfirmed;
-        if (!this.myIslandRowId) {
-          var record = (this._dcRows || []).filter(function (row) {
+        var record = null;
+        if (!this.myIslandRowId || promotingCanonical) {
+          record = (this._dcRows || []).filter(function (row) {
             return Number(row.id) === Number(matched.rowId);
           })[0];
           if (!record && this._previewIsland &&
@@ -488,7 +567,7 @@
             },
             record && record.last_fate || matched.fingerprint
           );
-          if (!bindingStatus.authorized) return null;
+          if (!bindingStatus.authorized) return this.myIslandRowId ? this.myIslandId : null;
           confirmed = true;
         }
         var bound = this.bindMatchedIsland(matched, record, confirmed);
@@ -499,12 +578,33 @@
       return null;
     },
 
+    // Query canonical DC first; fall back to legacy CN DCs (102-104) only on a miss so
+    // un-updated reporters remain discoverable without extra requests on the common path.
+    fetchIslandCandidates: function (fingerprints, territory, dc, legacyQueries) {
+      if (!OC.Api || !OC.Api.fetchIslandByFingerprints) return Promise.resolve([]);
+      return OC.Api.fetchIslandByFingerprints(fingerprints, territory, dc).then(function (rows) {
+        if (rows && rows.length) return rows;
+        if (!legacyQueries || !legacyQueries.length) return [];
+        return Promise.all(legacyQueries.map(function (query) {
+          return OC.Api.fetchIslandByFingerprints(query.fingerprints, territory, query.dc)
+            .catch(function () { return []; });
+        })).then(function (batches) {
+          var combined = [];
+          batches.forEach(function (batch) {
+            (batch || []).forEach(function (row) { combined.push(row); });
+          });
+          return combined;
+        });
+      });
+    },
+
     // Follow AutoPopper/DR by querying last_fate directly once an Add fingerprint exists;
     // strict matching still applies to the result.
     locateMyIslandFast: function (force) {
       if (this.resolveMyIsland()) return Promise.resolve(true);
       var evidence = this.instanceEvidence();
-      var dc = Number(OC.Overlay.playerDc) || 0;
+      var rawDc = Number(OC.Overlay.playerDc) || 0;
+      var dc = this.isDatacenterInScope(rawDc) ? normalizeDc(rawDc) : 0;
       var territory = Number(evidence.territory) || 0;
       if (!evidence.fingerprints.length || !dc || !territory ||
           !OC.Api || !OC.Api.fetchIslandByFingerprints) {
@@ -519,7 +619,9 @@
       this._lastLocateKey = key;
       this._lastLocateAt = tn;
       var generation = this._locateGeneration || 0;
-      var request = OC.Api.fetchIslandByFingerprints(evidence.fingerprints, territory, dc)
+      var request = this.fetchIslandCandidates(
+        evidence.fingerprints, territory, dc, evidence.legacyQueries
+      )
         .then(function (rows) {
           if (generation !== (App._locateGeneration || 0) || !rows || !rows.length) return false;
           if (!App.bindIslandRows(rows, evidence, dc)) return false;
@@ -656,9 +758,10 @@
       return true;
     },
 
-    buildLocalTrackerRecord: function (fingerprint, context) {
+    buildLocalTrackerRecord: function (fingerprint, context, targetDc) {
       var territory = Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
-      var dc = Number(OC.Overlay.playerDc) || 0;
+      var rawDc = targetDc != null ? Number(targetDc) : Number(OC.Overlay.playerDc) || 0;
+      var dc = targetDc != null ? rawDc : normalizeDc(rawDc);
       var def = OC.TERRITORIES && OC.TERRITORIES[territory];
       if (!def || !dc || !this.isDatacenterInScope(dc) || !/^[0-9A-F]{64}$/i.test(String(fingerprint || ''))) return null;
       var shared = this._island || {};
@@ -675,10 +778,16 @@
       };
       var server = Number(OC.Overlay.playerWorld) || 0;
       if (server) record.server = server;
-      if (context && String(context.fingerprint || '').toUpperCase() === record.last_fate &&
-          OC.FATES[Number(context.fateId)] && Number(context.spawnEpoch) > 0) {
-        record.fate = Number(context.fateId);
-        record.fate_timestamp = Number(context.spawnEpoch);
+      if (context && OC.FATES[Number(context.fateId)] && Number(context.spawnEpoch) > 0) {
+        var expectedFp = (!context.dc || dc === Number(context.dc))
+          ? context.fingerprint
+          : (OC.Pots && OC.Pots.contextFingerprint
+            ? OC.Pots.contextFingerprint(dc, Number(context.fateId), Number(context.spawnEpoch))
+            : '');
+        if (String(expectedFp || '').toUpperCase() === record.last_fate) {
+          record.fate = Number(context.fateId);
+          record.fate_timestamp = Number(context.spawnEpoch);
+        }
       }
       return record;
     },
@@ -692,7 +801,9 @@
       }
       var checkKey = String(context.fingerprint || '');
       this._missingTrackerChecks = this._missingTrackerChecks || {};
-      return OC.Api.fetchIslandByFingerprints(context.fingerprints, context.territory, context.dc)
+      return this.fetchIslandCandidates(
+        context.fingerprints, context.territory, context.dc, context.legacyQueries
+      )
         .then(function (rows) {
           if (context.generation !== (App._locateGeneration || 0)) return false;
           if (rows && rows.length) {
@@ -703,12 +814,17 @@
               App.updateChips();
               return true;
             }
+            if (App.myIslandRowId) {
+              App._missingTrackerChecks[checkKey] = 0;
+              App.queueIslandUpload(null, true, context);
+              return true;
+            }
             context.stopRetry = true;
             return false;
           }
           if (App.myIslandRowId) {
             App._missingTrackerChecks[checkKey] = 0;
-            App.queueIslandUpload(context.fingerprint, true, context);
+            App.queueIslandUpload(null, true, context);
             return true;
           }
 
@@ -819,13 +935,28 @@
             }
             return false;
           }
-          var fingerprint = App._pendingUploadFingerprint ||
-            App.instanceEvidence().fingerprint || App.myIslandFingerprint;
+          var targetDc = Number(App.myIslandDatacenter) || normalizeDc(OC.Overlay.playerDc);
+          var fingerprint = App._pendingUploadFingerprint || App.myIslandFingerprint;
           App._pendingUploadFingerprint = '';
           var trackerContext = App._pendingTrackerContext;
           App._pendingTrackerContext = null;
+          if (trackerContext && OC.FATES[Number(trackerContext.fateId)] && Number(trackerContext.spawnEpoch) > 0) {
+            fingerprint = targetDc === Number(trackerContext.dc) || !OC.Pots || !OC.Pots.contextFingerprint
+              ? trackerContext.fingerprint
+              : OC.Pots.contextFingerprint(targetDc, Number(trackerContext.fateId), Number(trackerContext.spawnEpoch));
+          } else if (!fingerprint) {
+            var ev = App.instanceEvidence();
+            if (targetDc && isCnDc(targetDc) && targetDc !== CN_PRIMARY_DC) {
+              var legacyMatch = (ev.legacyQueries || []).filter(function (entry) {
+                return Number(entry.dc) === targetDc;
+              })[0];
+              fingerprint = (legacyMatch && legacyMatch.exact) || ev.fingerprint;
+            } else {
+              fingerprint = ev.fingerprint;
+            }
+          }
           var pendingTowerProgress = App._pendingTowerProgress;
-          var record = App.buildLocalTrackerRecord(fingerprint, trackerContext);
+          var record = App.buildLocalTrackerRecord(fingerprint, trackerContext, targetDc);
           if (!record) return false;
           return OC.Api.updateIslandTracker(rowId, record).then(function (updated) {
             if (generation !== (App._locateGeneration || 0) ||
@@ -855,6 +986,7 @@
       this.myIslandId = null; this.myIslandRowId = null; this.myIslandFingerprint = '';
       this.myIslandDatacenter = 0; this.myIslandTerritory = 0;
       this._evidenceKey = ''; this._contextFingerprint = ''; this._contextFingerprints = [];
+      this._contextLegacyQueries = []; this._contextLegacyExactFingerprints = []; this._contextLegacyFingerprints = [];
       this._locateGeneration = (this._locateGeneration || 0) + 1;
       this._lastLocateKey = ''; this._lastLocateAt = 0; this._locatePromise = null;
       Object.keys(this._scheduledTrackerChecks || {}).forEach(function (key) {
@@ -1173,9 +1305,14 @@
       var strongMatched = history ? this.cloudStrongFateEvidenceCount(evidence, history) : 0;
       var preciseMatched = history ? this.cloudPreciseFateEvidenceCount(evidence, history) : 0;
       var ceMatched = history ? this.cloudCePhaseEvidenceCount(evidence, history) : 0;
+      var targetFp = String(fingerprint || '').toUpperCase();
       var exactFingerprint = String(evidence.fingerprintQuality || '') === 'exact' &&
-        !!evidence.fingerprint && !!fingerprint &&
-        String(evidence.fingerprint).toUpperCase() === String(fingerprint).toUpperCase();
+        !!targetFp && (
+          (!!evidence.fingerprint && String(evidence.fingerprint).toUpperCase() === targetFp) ||
+          (evidence.legacyExactFingerprints || []).some(function (value) {
+            return String(value || '').toUpperCase() === targetFp;
+          })
+        );
       return {
         available: !!history,
         local: local,
@@ -1206,7 +1343,7 @@
         Number(OC.MAP && OC.MAP.territory) || 0;
       var boundDc = Number(this.myIslandDatacenter) || Number(record && record.datacenter) || 0;
       var boundTerritory = Number(this.myIslandTerritory) || Number(record && record.territory) || 0;
-      return !!currentDc && !!currentTerritory && boundDc === currentDc &&
+      return !!currentDc && !!currentTerritory && sameDcScope(boundDc, currentDc) &&
         boundTerritory === currentTerritory;
     },
 
@@ -1229,7 +1366,8 @@
       var scopeMatches = this.boundIslandScopeMatches();
       var directlyAuthorized = scopeMatches && status.authorized;
       var rolloverFingerprint = String(this._bindingRolloverFingerprint || '').toUpperCase();
-      var rolloverMatches = rolloverFingerprint && (evidence.fingerprints || []).some(function (value) {
+      var allFingerprints = (evidence.fingerprints || []).concat(evidence.legacyFingerprints || []);
+      var rolloverMatches = rolloverFingerprint && allFingerprints.some(function (value) {
         return String(value || '').toUpperCase() === rolloverFingerprint;
       });
       var rolloverGrace = scopeMatches && this._bindingConfirmed && rolloverMatches &&

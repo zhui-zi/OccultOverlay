@@ -4,6 +4,27 @@
   var OC = global.OC = global.OC || {};
   var RESPAWN = 1800;
   var POT_IDS = [1976, 1977, 2072, 2073];
+  var CN_PRIMARY_DC = 101;
+  var CN_LEGACY_DCS = [101, 102, 103, 104];
+
+  function isCnDc(dc) {
+    return OC.isCnDatacenter
+      ? OC.isCnDatacenter(dc)
+      : CN_LEGACY_DCS.indexOf(number(dc, 0)) >= 0;
+  }
+
+  function normalizeDc(dc) {
+    if (OC.normalizeDatacenter) return OC.normalizeDatacenter(dc);
+    dc = number(dc, 0);
+    return isCnDc(dc) ? CN_PRIMARY_DC : dc;
+  }
+
+  function sameDcScope(a, b) {
+    if (OC.sameDatacenterScope) return OC.sameDatacenterScope(a, b);
+    a = normalizeDc(a);
+    b = normalizeDc(b);
+    return !!a && !!b && a === b;
+  }
 
   function isContextFate(id) {
     return (id >= 1962 && id <= 1972) || (id >= 2074 && id <= 2084);
@@ -186,6 +207,87 @@
     })[0] || null;
   }
 
+  // Prefer the canonical CN datacenter (101) when duplicate rows describe one merged island.
+  function preferredIsland(items, dc) {
+    var preferCnPrimary = isCnDc(dc);
+    return (items || []).slice().sort(function (a, b) {
+      if (preferCnPrimary) {
+        var aPrimary = number(a.dc, 0) === CN_PRIMARY_DC ? 1 : 0;
+        var bPrimary = number(b.dc, 0) === CN_PRIMARY_DC ? 1 : 0;
+        if (aPrimary !== bPrimary) return bPrimary - aPrimary;
+      }
+      return number(b.lastUpdate, 0) - number(a.lastUpdate, 0) ||
+        number(b.rowId, 0) - number(a.rowId, 0);
+    })[0] || null;
+  }
+
+  function extractFateSpawns(tracker, fates) {
+    var spawns = [];
+    var seen = {};
+    function add(fateId, spawnEpoch) {
+      fateId = number(fateId, 0);
+      spawnEpoch = number(spawnEpoch, 0);
+      if (!isContextFate(fateId) || spawnEpoch <= 0) return;
+      var key = fateId + ':' + spawnEpoch;
+      if (seen[key]) return;
+      seen[key] = true;
+      spawns.push({ fateId: fateId, spawnEpoch: spawnEpoch });
+    }
+    add(tracker && tracker.fate, tracker && tracker.fate_timestamp);
+    (fates || []).forEach(function (entry) {
+      add(entry && entry.fate_id, entry && entry.spawn_time);
+    });
+    return spawns;
+  }
+
+  function canonicalizeFingerprint(tracker, fateSpawns) {
+    var raw = String(tracker && tracker.last_fate || '').toUpperCase();
+    var dc = number(tracker && tracker.datacenter, 0);
+    if (!raw || !dc) {
+      return { valid: false, canonicalFingerprint: raw, fateId: 0, spawnEpoch: 0 };
+    }
+    var canonicalDc = normalizeDc(dc);
+    for (var i = 0; i < (fateSpawns || []).length; i++) {
+      var spawn = fateSpawns[i];
+      if (contextFingerprint(dc, spawn.fateId, spawn.spawnEpoch) !== raw) continue;
+      return {
+        valid: true,
+        canonicalFingerprint: canonicalDc === dc
+          ? raw
+          : contextFingerprint(canonicalDc, spawn.fateId, spawn.spawnEpoch),
+        fateId: spawn.fateId,
+        spawnEpoch: spawn.spawnEpoch
+      };
+    }
+    return { valid: false, canonicalFingerprint: raw, fateId: 0, spawnEpoch: 0 };
+  }
+
+  function sharesCorroboratedFate(left, right, tolerance) {
+    tolerance = Math.max(0, number(tolerance, 15));
+    var leftSpawns = left && left.fateSpawns || [];
+    var rightSpawns = right && right.fateSpawns || [];
+    if (!leftSpawns.length || !rightSpawns.length) return false;
+    return leftSpawns.some(function (a) {
+      return rightSpawns.some(function (b) {
+        return a.fateId === b.fateId && Math.abs(a.spawnEpoch - b.spawnEpoch) <= tolerance;
+      });
+    });
+  }
+
+  function preferOverviewRow(candidate, current) {
+    if (!current) return true;
+    var candPrimary = isCnDc(candidate.dc) && number(candidate.dc, 0) === CN_PRIMARY_DC;
+    var currPrimary = isCnDc(current.dc) && number(current.dc, 0) === CN_PRIMARY_DC;
+    if (candPrimary !== currPrimary) {
+      var diff = number(candidate.lastUpdate, 0) - number(current.lastUpdate, 0);
+      if (candPrimary && diff >= -60) return true;
+      if (currPrimary && diff <= 60) return false;
+    }
+    return number(candidate.lastUpdate, 0) > number(current.lastUpdate, 0) ||
+      (number(candidate.lastUpdate, 0) === number(current.lastUpdate, 0) &&
+        number(candidate.rowId, 0) > number(current.rowId, 0));
+  }
+
   function sameIds(left, right) {
     left = sortedIds(left);
     right = sortedIds(right);
@@ -342,20 +444,17 @@
           });
         });
         var fingerprint = tracker.last_fate || '';
-        var fingerprintValid = !!fingerprint && fates.some(function (entry) {
-          var fateId = number(entry && entry.fate_id, 0);
-          var spawnEpoch = number(entry && entry.spawn_time, 0);
-          return isContextFate(fateId) && spawnEpoch > 0 &&
-            contextFingerprint(number(tracker.datacenter, 0), fateId, spawnEpoch) ===
-              String(fingerprint).toUpperCase();
-        });
+        var fateSpawns = extractFateSpawns(tracker, fates);
+        var fpInfo = canonicalizeFingerprint(tracker, fateSpawns);
         var item = {
           id: tracker.tracker_id,
           rowId: number(tracker.id, 0),
           fingerprint: fingerprint,
-          fingerprintValid: fingerprintValid,
+          canonicalFingerprint: fpInfo.canonicalFingerprint,
+          fingerprintValid: fpInfo.valid,
           territory: number(tracker.territory, 0),
           dc: tracker.datacenter,
+          canonicalDc: normalizeDc(tracker.datacenter),
           lastUpdate: lastUpdate,
           ago: now - lastUpdate,
           aliveIds: ids,
@@ -363,6 +462,7 @@
           cePhases: cePhases,
           activeDirectorIds: sortedIds(activeDirectorIds),
           endEvents: endEvents,
+          fateSpawns: fateSpawns,
           ceId: Pots.currentId(ces),
           fateId: Pots.currentId(fates)
         };
@@ -386,7 +486,7 @@
       evidence = evidence || {};
       tolerance = Math.max(0, number(tolerance, 15));
       var scoped = dc ? islands.filter(function (item) {
-        return number(item.dc, 0) === number(dc, 0);
+        return sameDcScope(item.dc, dc);
       }) : islands.slice();
       var territory = number(evidence.territory, 0);
       if (territory) scoped = scoped.filter(function (item) {
@@ -394,22 +494,60 @@
       });
 
       // FATE-start fingerprints outrank CE snapshots, whose deadlines may coincide.
-      var hashes = evidence.fingerprints || [];
+      var hashes = (evidence.fingerprints || []).map(function (value) {
+        return String(value || '').toUpperCase();
+      });
       if (hashes.length) {
         var exact = String(evidence.fingerprint || '').toUpperCase();
         if (exact) {
           var exactMatches = scoped.filter(function (item) {
-            return String(item.fingerprint || '').toUpperCase() === exact;
+            return String(item.fingerprint || '').toUpperCase() === exact ||
+              String(item.canonicalFingerprint || '').toUpperCase() === exact;
           });
           if (exactMatches.length === 1) return exactMatches[0];
           // Exact-fingerprint duplicates describe one logical instance.
-          if (exactMatches.length > 1) return newestIsland(exactMatches);
+          if (exactMatches.length > 1) return preferredIsland(exactMatches, dc);
         }
         var fingerprintMatches = scoped.filter(function (item) {
-          return item.fingerprint && hashes.indexOf(String(item.fingerprint).toUpperCase()) >= 0;
+          var rawFp = String(item.fingerprint || '').toUpperCase();
+          var canonicalFp = String(item.canonicalFingerprint || '').toUpperCase();
+          return (rawFp && hashes.indexOf(rawFp) >= 0) ||
+            (canonicalFp && hashes.indexOf(canonicalFp) >= 0);
         });
         if (fingerprintMatches.length === 1) return fingerprintMatches[0];
-        if (fingerprintMatches.length > 1) return null;
+        if (fingerprintMatches.length > 1) {
+          var sharedCanonical = String(fingerprintMatches[0].canonicalFingerprint || '').toUpperCase();
+          if (sharedCanonical && fingerprintMatches.every(function (item) {
+            return String(item.canonicalFingerprint || '').toUpperCase() === sharedCanonical;
+          })) {
+            return preferredIsland(fingerprintMatches, dc);
+          }
+          return null;
+        }
+      }
+
+      // Match legacy CN fingerprints (102-104) only when no canonical row matched.
+      var legacyExact = (evidence.legacyExactFingerprints || []).map(function (value) {
+        return String(value || '').toUpperCase();
+      }).filter(Boolean);
+      if (legacyExact.length) {
+        var legacyExactMatches = scoped.filter(function (item) {
+          var rawFp = String(item.fingerprint || '').toUpperCase();
+          return rawFp && legacyExact.indexOf(rawFp) >= 0;
+        });
+        if (legacyExactMatches.length === 1) return legacyExactMatches[0];
+        if (legacyExactMatches.length > 1) return preferredIsland(legacyExactMatches, dc);
+      }
+      var legacyHashes = (evidence.legacyFingerprints || []).map(function (value) {
+        return String(value || '').toUpperCase();
+      }).filter(Boolean);
+      if (legacyHashes.length) {
+        var legacyMatches = scoped.filter(function (item) {
+          var rawFp = String(item.fingerprint || '').toUpperCase();
+          return rawFp && legacyHashes.indexOf(rawFp) >= 0;
+        });
+        if (legacyMatches.length === 1) return legacyMatches[0];
+        if (legacyMatches.length > 1) return null;
       }
 
       // CE popTime is supporting evidence only and never overrides a FATE fingerprint.
@@ -456,7 +594,7 @@
         if (endMatches.length === 1) return endMatches[0];
         // Two independent Removes identify one instance despite duplicate reporter rows.
         if (endMatches.length > 1) {
-          return bestEndScore >= 2 ? newestIsland(endMatches) : null;
+          return bestEndScore >= 2 ? preferredIsland(endMatches, dc) : null;
         }
       }
 
@@ -478,7 +616,7 @@
         candidates.push(item);
       });
       if (candidates.length === 1) return candidates[0];
-      return candidates.length > 1 && bestEventScore >= 2 ? newestIsland(candidates) : null;
+      return candidates.length > 1 && bestEventScore >= 2 ? preferredIsland(candidates, dc) : null;
     },
 
     /**
@@ -489,7 +627,7 @@
       activeIds = sortedIds(activeIds);
       if (!activeIds.length) return null;
       var stateMatches = (islands || []).filter(function (item) {
-        return (!dc || number(item.dc, 0) === number(dc, 0)) &&
+        return (!dc || sameDcScope(item.dc, dc)) &&
           (!territory || number(item.territory, 0) === number(territory, 0)) &&
           sameIds(item.activeDirectorIds, activeIds);
       });
@@ -501,8 +639,8 @@
     },
 
     /**
-     * Build the region overview, merging duplicates by last_fate fingerprint or the
-     * legacy Pot spawn-sequence signature.
+     * Build the region overview, merging duplicates across canonical and legacy CN DCs
+     * by canonicalized fingerprint, corroborated pot/FATE timings, or Pot sequences.
      */
     dcOverview: function (rows, now) {
       now = number(now, Math.floor(Date.now() / 1000));
@@ -514,12 +652,16 @@
         var spawns = spawnedEntries(potHistory).map(function (entry) {
           return number(entry.spawn_time, -1);
         }).sort(function (a, b) { return a - b; });
+        var fateSpawns = extractFateSpawns(tracker, fates);
+        var fpInfo = canonicalizeFingerprint(tracker, fateSpawns);
         return {
           id: tracker.tracker_id,
           rowId: number(tracker.id, 0),
           fingerprint: tracker.last_fate || '',
+          canonicalFingerprint: fpInfo.canonicalFingerprint,
           territory: number(tracker.territory, 0),
           dc: tracker.datacenter,
+          canonicalDc: normalizeDc(tracker.datacenter),
           lastUpdate: tracker.last_update,
           ago: now - tracker.last_update,
           alive: status.alive,
@@ -527,7 +669,9 @@
           nextEpoch: status.nextEpoch,
           side: status.side,
           anchorEpoch: status.anchorEpoch,
+          anchorId: status.anchorId,
           spawns: spawns,
+          fateSpawns: fateSpawns,
           potHistory: potHistory,
           ceId: Pots.currentId(ces),
           fateId: Pots.currentId(fates)
@@ -539,21 +683,45 @@
         var fallback = item.spawns.map(function (spawn) {
           return Math.round(spawn / 60);
         }).join(',');
-        var signature = item.fingerprint ? 'f:' + item.fingerprint : 'p:' + fallback;
-        var key = item.territory + ':' + item.dc + ':' + signature;
+        var signature = item.canonicalFingerprint ? 'f:' + item.canonicalFingerprint : 'p:' + fallback;
+        var key = item.territory + ':' + item.canonicalDc + ':' + signature;
         counts[key] = (counts[key] || 0) + 1;
         var current = groups[key];
-        if (!current || item.lastUpdate > current.lastUpdate ||
-            (item.lastUpdate === current.lastUpdate && item.rowId > current.rowId)) {
+        if (preferOverviewRow(item, current)) {
           groups[key] = item;
         }
       });
 
-      var list = Object.keys(groups).map(function (key) {
+      var grouped = Object.keys(groups).map(function (key) {
         var item = groups[key];
         item.sources = counts[key];
         return item;
       });
+
+      var list = [];
+      grouped.forEach(function (item) {
+        if (isCnDc(item.canonicalDc) && item.anchorId && item.anchorEpoch > 0) {
+          var matchIndex = -1;
+          for (var i = 0; i < list.length; i++) {
+            var other = list[i];
+            if (other.territory !== item.territory || !isCnDc(other.canonicalDc)) continue;
+            if (other.anchorId !== item.anchorId ||
+                Math.abs(other.anchorEpoch - item.anchorEpoch) > 15) continue;
+            if (!sharesCorroboratedFate(other, item, 15)) continue;
+            matchIndex = i;
+            break;
+          }
+          if (matchIndex >= 0) {
+            var existing = list[matchIndex];
+            var winner = preferOverviewRow(item, existing) ? item : existing;
+            winner.sources = (existing.sources || 1) + (item.sources || 1);
+            list[matchIndex] = winner;
+            return;
+          }
+        }
+        list.push(item);
+      });
+
       list.sort(function (a, b) {
         if (a.alive !== b.alive) return a.alive ? -1 : 1;
         if (a.etaSec !== b.etaSec) return a.etaSec - b.etaSec;

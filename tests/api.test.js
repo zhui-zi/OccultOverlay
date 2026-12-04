@@ -29,13 +29,17 @@ vm.runInContext(fs.readFileSync('js/api.js', 'utf8'), sandbox);
 (async function () {
   const a = 'A'.repeat(64);
   const b = 'B'.repeat(64);
-  const rows = await sandbox.OC.Api.fetchIslandByFingerprints([a, b], 1346, 103);
+  const rows = await sandbox.OC.Api.fetchIslandByFingerprints([a, b], 1346, 101);
   assert.deepEqual(Array.from(rows, row => row.id), [7]);
   assert.match(requestedUrl, /last_fate=in\.\(A{64},B{64}\)/);
   assert.match(requestedUrl, /territory=eq\.1346/);
-  assert.match(requestedUrl, /datacenter=eq\.103/);
+  assert.match(requestedUrl, /datacenter=eq\.101/);
+  assert.match(requestedUrl, /fate,fate_timestamp/);
   assert.match(requestedUrl, /order=last_update\.desc,id\.desc/);
   assert.equal(requestedOptions.cache, 'no-store');
+
+  await sandbox.OC.Api.fetchIslandByFingerprints([a], 1346, [101, 102, 103, 104]);
+  assert.match(requestedUrl, /datacenter=in\.\(101,102,103,104\)/);
 
   requestedUrl = '';
   const empty = await sandbox.OC.Api.fetchIslandByFingerprints(['invalid'], 1346, 103);

@@ -30,6 +30,18 @@ assert.equal(OC.TERRITORIES[1252].name.en, 'South Horn');
 assert.equal(OC.TERRITORIES[1252].name.ja, '南征編');
 assert.equal(OC.TERRITORIES[1346].name.en, 'North Horn');
 assert.equal(OC.TERRITORIES[1346].name.ja, '北征編');
+assert.equal(OC.CN_PRIMARY_DC, 101);
+assert.deepEqual(Array.from(OC.CN_LEGACY_DCS), [101, 102, 103, 104]);
+assert.equal(OC.isCnDatacenter(101), true);
+assert.equal(OC.isCnDatacenter(104), true);
+assert.equal(OC.isCnDatacenter(1), false);
+assert.equal(OC.normalizeDatacenter(103), 101);
+assert.equal(OC.normalizeDatacenter(4), 4);
+assert.equal(OC.sameDatacenterScope(101, 103), true);
+assert.equal(OC.sameDatacenterScope(101, 1), false);
+assert.equal(OC.sameDatacenterScope(1, 2), false);
+assert.equal(OC.DATACENTERS[101].name, '国服');
+assert.equal(OC.DATACENTERS[103].name, '国服');
 
 assert.equal(OC.FATES[2074].name.en, 'Raging Thrall');
 assert.equal(OC.FATES[2074].name.zh, '暴力牛魔—好战弥诺陶洛斯');
@@ -150,6 +162,8 @@ assert.match(i18nSandbox.OC.i18n.t('alert_pot_times_help'), /1 秒–10 分钟/)
 assert.equal(i18nSandbox.OC.i18n.t('layer_short_reroll'), '续');
 assert.equal(i18nSandbox.OC.i18n.t('panel_route'), '跑刀辅助');
 assert.equal(i18nSandbox.OC.i18n.t('route_change_layer'), '下一点位于');
+assert.equal(i18nSandbox.OC.i18n.t('no_active_island'), '当前国服暂无活跃岛屿');
+assert.doesNotMatch(i18nSandbox.OC.i18n.t('auto_hint'), /四大区/);
 i18nLanguage = 'en';
 assert.equal(i18nSandbox.OC.i18n.t('set_lang'), 'Language');
 assert.equal(i18nSandbox.OC.i18n.t('set_data_region'), 'Data region');

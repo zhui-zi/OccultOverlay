@@ -46,7 +46,32 @@
     return OC.BACKEND.iconBase + encodeURIComponent(texPath);
   };
 
-  // Regions and data centers.
+  // Regions and data centers. CN worlds now share datacenter 101; 102-104 are kept
+  // as legacy aliases for un-updated upstream rows and reporters.
+  OC.CN_PRIMARY_DC = 101;
+  OC.CN_LEGACY_DCS = [101, 102, 103, 104];
+
+  OC.isCnDatacenter = function (dc) {
+    return OC.CN_LEGACY_DCS.indexOf(Number(dc)) >= 0;
+  };
+
+  OC.normalizeDatacenter = function (dc) {
+    dc = Number(dc) || 0;
+    return OC.isCnDatacenter(dc) ? OC.CN_PRIMARY_DC : dc;
+  };
+
+  OC.equivalentDatacenters = function (dc) {
+    dc = Number(dc) || 0;
+    if (!dc) return [];
+    return OC.isCnDatacenter(dc) ? OC.CN_LEGACY_DCS.slice() : [dc];
+  };
+
+  OC.sameDatacenterScope = function (a, b) {
+    a = OC.normalizeDatacenter(a);
+    b = OC.normalizeDatacenter(b);
+    return !!a && !!b && a === b;
+  };
+
   OC.DATACENTERS = {
     1: { name: 'Elemental', region: 'Japan' },
     2: { name: 'Gaia', region: 'Japan' },
@@ -59,10 +84,10 @@
     9: { name: 'Materia', region: 'Oceania' },
     10: { name: 'Meteor', region: 'Japan' },
     11: { name: 'Dynamis', region: 'North America' },
-    101: { name: '陆行鸟', region: 'China' },
-    102: { name: '莫古力', region: 'China' },
-    103: { name: '猫小胖', region: 'China' },
-    104: { name: '豆豆柴', region: 'China' },
+    101: { name: '国服', region: 'China', legacyName: '陆行鸟' },
+    102: { name: '国服', region: 'China', legacy: true, legacyName: '莫古力' },
+    103: { name: '国服', region: 'China', legacy: true, legacyName: '猫小胖' },
+    104: { name: '国服', region: 'China', legacy: true, legacyName: '豆豆柴' },
     201: { name: 'Eorzea', region: 'Korea' }
   };
 

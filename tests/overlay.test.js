@@ -273,9 +273,17 @@ player.sandbox.dispatchOverlayEvent({
   line: ['03', '2026-07-28T07:13:45.000+08:00', '1002AC15', '吴邪', '00', '00', '00000000', '499']
 });
 assert.equal(player.sandbox.OC.Overlay.playerWorld, 1177);
-assert.equal(player.sandbox.OC.Overlay.playerDc, 103);
+assert.equal(player.sandbox.OC.Overlay.playerDc, 101);
 assert.equal(playerContext.worldId, 1177);
-assert.equal(playerContext.dc, 103);
+assert.equal(playerContext.dc, 101);
+
+[1042, 1166, 1177, 1201].forEach((worldId) => {
+  assert.equal(
+    player.sandbox.OC.WORLD2DC[worldId],
+    101,
+    `merged CN world ${worldId} must map to canonical CN datacenter 101`,
+  );
+});
 
 const globalWorlds = {
   45: 1, 69: 2, 70: 3, 73: 4, 78: 5, 400: 6,

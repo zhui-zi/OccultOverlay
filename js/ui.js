@@ -72,7 +72,7 @@
     return h + '</span>';
   };
 
-  // Magic Pot overview for the four CN regions.
+  // Magic Pot overview for the merged CN region.
   UI.renderDcPots = function (host, list, loading) {
     var current = now();
     var visible = (list || []).filter(function (item) {
@@ -88,10 +88,12 @@
     else {
       h += '<div class="dc-list">';
       visible.forEach(function (it) {
-        var dc = (OC.DATACENTERS[it.dc] || { name: it.dc }).name;
+        var dc = OC.isCnDatacenter && OC.isCnDatacenter(it.dc)
+          ? t('data_region_cn')
+          : (OC.DATACENTERS[it.dc] || { name: it.dc }).name;
         var sd = it.side ? '<span class="dc-side side-' + it.side + '">' + (it.side === 'north' ? t('pot_north') : t('pot_south')) + '</span>' : '';
         var status = (it.alive ? '<span class="dc-alive">' + t('alive') + '</span>' : '<span class="dc-eta" data-tk="eta" data-tv="' + it.nextEpoch + '">' + UI.fmtDur(Math.max(0, it.etaSec)) + '</span>') + sd;
-        h += '<div class="dc-row' + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '">';
+        h += '<div class="dc-row' + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '" data-row-id="' + esc(it.rowId || '') + '">';
         h += '<span class="dc-name">' + esc(dc) + '</span>' + status +
           '<span class="dc-ago">' + ago(it.ago) + '</span>';
         h += '</div>';
@@ -101,7 +103,10 @@
     h += '</div>';
     host.innerHTML = h;
     host.querySelectorAll('.dc-row').forEach(function (r) {
-      r.addEventListener('click', function () { OC.App.showIsland(r.getAttribute('data-tid')); });
+      r.addEventListener('click', function () {
+        var rowId = Number(r.getAttribute('data-row-id')) || 0;
+        OC.App.showIsland(r.getAttribute('data-tid'), rowId || undefined);
+      });
     });
   };
 

@@ -106,7 +106,7 @@
         '?datacenter=in.(' + dcList.join(',') + ')' +
         '&last_update=gt.' + (now - sinceSec) +
         (territory ? '&territory=eq.' + encodeURIComponent(territory) : '') +
-        '&select=id,tracker_id,territory,datacenter,last_fate,last_update,pot_history,encounter_history,fate_history';
+        '&select=id,tracker_id,territory,datacenter,last_fate,last_update,fate,fate_timestamp,pot_history,encounter_history,fate_history';
       return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
         return r.ok ? r.json() : [];
       });
@@ -117,12 +117,20 @@
       fingerprints = (fingerprints || []).filter(function (value, index, all) {
         return /^[0-9A-F]{64}$/i.test(String(value)) && all.indexOf(value) === index;
       });
-      if (!fingerprints.length || !territory || !datacenter) return Promise.resolve([]);
+      var dcs = Array.isArray(datacenter)
+        ? datacenter.map(Number).filter(function (value, index, all) {
+          return value > 0 && all.indexOf(value) === index;
+        })
+        : (Number(datacenter) > 0 ? [Number(datacenter)] : []);
+      if (!fingerprints.length || !territory || !dcs.length) return Promise.resolve([]);
+      var dcFilter = dcs.length === 1
+        ? '&datacenter=eq.' + encodeURIComponent(dcs[0])
+        : '&datacenter=in.(' + dcs.join(',') + ')';
       var url = OC.BACKEND.url +
         '?last_fate=in.(' + fingerprints.map(encodeURIComponent).join(',') + ')' +
         '&territory=eq.' + encodeURIComponent(territory) +
-        '&datacenter=eq.' + encodeURIComponent(datacenter) +
-        '&select=id,tracker_id,territory,datacenter,last_fate,last_update,pot_history,encounter_history,fate_history' +
+        dcFilter +
+        '&select=id,tracker_id,territory,datacenter,last_fate,last_update,fate,fate_timestamp,pot_history,encounter_history,fate_history' +
         '&order=last_update.desc,id.desc';
       return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
         if (!r.ok) throw new Error('HTTP ' + r.status);

@@ -194,6 +194,7 @@ const trackerRecord = sandbox.OC.App.buildLocalTrackerRecord(trackerFingerprint,
   spawnEpoch: 1786123456,
 });
 assert.equal(trackerRecord.version, 'OccultOverlay-v73-dev');
+assert.equal(trackerRecord.datacenter, 101, 'CN uploads must normalize to canonical datacenter 101');
 assert.equal(trackerRecord.server, 1177);
 assert.equal(trackerRecord.fate, 2074);
 assert.equal(trackerRecord.fate_timestamp, 1786123456);
@@ -412,13 +413,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=149/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=149/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=149/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=149') < index.indexOf('js/treasure.js?v=149'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=149') < index.indexOf('js/route.js?v=149'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=149') < index.indexOf('js/map.js?v=149'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=149') < index.indexOf('js/map.js?v=149'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=150/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=150/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=150/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=150') < index.indexOf('js/treasure.js?v=150'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=150') < index.indexOf('js/route.js?v=150'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=150') < index.indexOf('js/map.js?v=150'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=150') < index.indexOf('js/map.js?v=150'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
