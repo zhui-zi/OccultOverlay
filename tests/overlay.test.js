@@ -102,6 +102,30 @@ assert.deepEqual(ws.websocket.sent.map((message) => message.events[0]), [
 assert.equal(ws.intervals.length, 1); // Position polling only; no legacy poller.
 assert.equal(ws.intervalDelays[0], 250, 'the live position scheduler must react within 250 ms');
 
+const hostPortBare = loadOverlay('?HOST_PORT=ws://127.0.0.1:10501&');
+hostPortBare.sandbox.OC.Overlay.start();
+assert.equal(
+  hostPortBare.websocket.url,
+  'ws://127.0.0.1:10501/ws',
+  'bare HOST_PORT origin must append /ws for OverlayPlugin JSON events',
+);
+
+const hostPortSlash = loadOverlay('?HOST_PORT=http%3A%2F%2F127.0.0.1%3A10501%2F');
+hostPortSlash.sandbox.OC.Overlay.start();
+assert.equal(
+  hostPortSlash.websocket.url,
+  'ws://127.0.0.1:10501/ws',
+  'HOST_PORT with http scheme and trailing slash must resolve to ws://<host>/ws',
+);
+
+const hostPortCustomPath = loadOverlay('?HOST_PORT=ws://127.0.0.1:10501/custom');
+hostPortCustomPath.sandbox.OC.Overlay.start();
+assert.equal(
+  hostPortCustomPath.websocket.url,
+  'ws://127.0.0.1:10501/custom',
+  'HOST_PORT with an explicit non-root path must be preserved',
+);
+
 const memory = loadOverlay('');
 memory.sandbox.dispatchOverlayEvent({
   type: 'LogLine',

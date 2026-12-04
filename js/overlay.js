@@ -123,13 +123,28 @@
     Overlay.emit(connected ? 'connected' : 'disconnected');
   }
 
+  function normalizeHostPortUrl(raw) {
+    var text = String(raw || '').trim();
+    if (!text) return null;
+    if (/^https?:\/\//i.test(text)) {
+      text = text.replace(/^http/i, 'ws');
+    } else if (!/^wss?:\/\//i.test(text)) {
+      text = 'ws://' + text;
+    }
+    var match = /^(wss?:\/\/[^/?#]+)(\/[^?#]*)?([?#].*)?$/i.exec(text);
+    if (!match) return text;
+    var path = match[2] || '';
+    if (!path || path === '/') path = '/ws';
+    return match[1] + path + (match[3] || '');
+  }
+
   function getWsUrl() {
-    // OVERLAY_WS or HOST_PORT provides the WebSocket endpoint. HOST_PORT may be a faker
-    // bridge address and must remain unchanged.
+    // OVERLAY_WS gives the full endpoint URL. HOST_PORT gives the server origin
+    // (e.g. ws://127.0.0.1:10501) and requires /ws for OverlayPlugin JSON events.
     var m = /[?&]OVERLAY_WS=([^&]+)/.exec(location.search);
     if (m) return decodeURIComponent(m[1]);
     var hp = /[?&]HOST_PORT=([^&]+)/.exec(location.search);
-    if (hp) return decodeURIComponent(hp[1]);
+    if (hp) return normalizeHostPortUrl(decodeURIComponent(hp[1]));
     if (OC.Settings && OC.Settings.get('wsUrl')) return OC.Settings.get('wsUrl');
     return null;
   }
