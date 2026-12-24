@@ -27,4 +27,4 @@ The fixed `dev` branch is published as a Pages preview at `https://dev.occultove
 
 ## License
 
-MIT. Not affiliated with SQUARE ENIX. FINAL FANTASY XIV © SQUARE ENIX.
+[MITNC-1.0](LICENSE). Not affiliated with SQUARE ENIX. FINAL FANTASY XIV © SQUARE ENIX.
