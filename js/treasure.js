@@ -145,7 +145,10 @@
     for (var i = 0; i < DIRECTIONS.length; i++) {
       if (message.indexOf(DIRECTIONS[i] + '方向') >= 0) return DIRECTIONS[i];
     }
-    return '';
+    var en = /\b(?:to the|towards? the|directly)\s+((?:north|south)(?:[- ]?(?:east|west))?|east|west)\b(?!\s+horn\b)/i.exec(message);
+    if (en) return DIRECTIONS[DIRECTION_KEYS.indexOf(en[1].toLowerCase().replace(/[- ]/, ''))];
+    var ja = /(北東|南東|南西|北西|北|東|南|西)(?:の方角|の?方向|の方)/.exec(message);
+    return ja ? DIRECTIONS[['北', '北東', '東', '南東', '南', '南西', '西', '北西'].indexOf(ja[1])] : '';
   }
 
   function refineCandidates(candidates, from, direction) {
@@ -320,7 +323,13 @@
 
   function handleLog(type, line, raw) {
     if (!isEnabled()) return;
-    if (Number(type) === 30 && parseInt(line && line[2], 16) === 0x5FB && playerOwnsStatusLine(line)) {
+    if ((Number(type) === 26 || Number(type) === 30) && parseInt(line && line[2], 16) === 0x5FB && playerOwnsStatusLine(line)) {
+      if (Number(type) === 26) {
+        buffActive = true;
+        buffSeenAt = lineEpoch(line);
+        tryBeginInitial();
+        return;
+      }
       buffActive = false;
       buffSeenAt = 0;
       lastPotKill = null;
@@ -356,7 +365,9 @@
       return;
     }
 
-    if (subtype === '0039' && message.indexOf('更多的圣灵药') >= 0 && message.indexOf('再帮你找一次财宝') >= 0) {
+    if (subtype === '0039' && (/更多的圣灵药.*再帮你找一次财宝/.test(message) ||
+        /(?:more|another).*elixir|treasure.*(?:again|once more)|another.*treasure/i.test(message) ||
+        /(?:もう一度|再び|さらに).*(?:宝|エリクサー)|エリクサー.*(?:もう一度|再び|宝)/.test(message))) {
       beginContinuation();
       return;
     }
@@ -442,6 +453,7 @@
         fateId: state.fateId,
         side: state.side,
         status: state.status,
+        lastDirectionKey: DIRECTION_KEYS[directionIndex(state.lastDirection)] || '',
         lastDirection: state.lastDirection,
         mismatch: state.mismatch,
         candidateCount: state.candidates.length,

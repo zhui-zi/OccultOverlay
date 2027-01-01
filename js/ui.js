@@ -18,7 +18,11 @@
     var p = function (n) { return (n < 10 ? '0' : '') + n; };
     return h > 0 ? h + ':' + p(m) + ':' + p(s) : m + ':' + p(s);
   };
-  function ago(sec) { sec = Math.max(0, Math.round(sec)); return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm'; }
+  function ago(sec) {
+    if (!isFinite(sec)) return '';
+    sec = Math.max(0, Math.round(sec));
+    return sec < 60 ? sec + 's' : Math.floor(sec / 60) + 'm';
+  }
 
   UI.dropIcons = function (ids) {
     if (!ids || !ids.length) return '';
@@ -39,7 +43,14 @@
   UI.rewardSuffix = function (drops) {
     var out = '';
     (drops || []).forEach(function (id) {
-      if (REWARD_BADGES[id]) out += '<span class="dm-c" style="color:' + REWARD_BADGES[id][1] + '">（' + REWARD_BADGES[id][0] + '）</span>';
+      var badge = REWARD_BADGES[id];
+      if (!badge) return;
+      var lang = OC.Settings.get('lang');
+      var label = badge[0];
+      if (lang === 'en') label = ['Az', 'Ve', 'Ma', 'Re', 'CM', 'Or'][id - 47744] || label;
+      if (lang === 'ja' && label === '绿') label = '緑';
+      out += '<span class="dm-c" style="color:' + badge[1] + '">' +
+        (lang === 'zh' ? '（' + label + '）' : '(' + label + ')') + '</span>';
     });
     return out;
   };
@@ -93,8 +104,11 @@
           : (OC.DATACENTERS[it.dc] || { name: it.dc }).name;
         var sd = it.side ? '<span class="dc-side side-' + it.side + '">' + (it.side === 'north' ? t('pot_north') : t('pot_south')) + '</span>' : '';
         var status = (it.alive ? '<span class="dc-alive">' + t('alive') + '</span>' : '<span class="dc-eta" data-tk="eta" data-tv="' + it.nextEpoch + '">' + UI.fmtDur(Math.max(0, it.etaSec)) + '</span>') + sd;
-        h += '<div class="dc-row' + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '" data-row-id="' + esc(it.rowId || '') + '">';
-        h += '<span class="dc-name">' + esc(dc) + '</span>' + status +
+        var here = it.rowId && OC.App && Number(it.rowId) === Number(OC.App.myIslandRowId);
+        var hint = it.sources > 1 ? '×' + it.sources : '#' + String(it.rowId || it.id).slice(-4);
+        h += '<div class="dc-row' + (here ? ' here' : '') + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '" data-row-id="' + esc(it.rowId || '') + '">';
+        h += '<span class="dc-name">' + esc(dc) + '</span>' + '<small>' + esc(hint) + '</small>' +
+          (here ? '<span class="dc-here">' + t('island_here') + '</span>' : '') + status +
           '<span class="dc-ago">' + ago(it.ago) + '</span>';
         h += '</div>';
       });
@@ -113,17 +127,30 @@
   // Island details: CE, FATE, and Magic Pot.
   UI.renderBattlePanel = function (host, hist, id, locating) {
     var n = now();
+    UI.nextCooldown = Infinity;
     var h = '<div class="panel-head">' + t('panel_battle') + (id ? ' · ' + esc(id) : '') +
       '<button class="pclose" data-close>' + t('close') + '</button></div>';
     h += '<div class="panel-body">';
-    if (!hist) h += '<div class="dc-empty">' + t(locating ? 'locating' : 'loading') + '</div>';
+    if (!hist && !locating && OC.State && OC.State.detailError) {
+      h += '<div class="dc-empty">' + t('island_unavailable') +
+        ' <button class="hud-action" data-retry>' + t('retry') + '</button></div>';
+    } else if (!hist) h += '<div class="dc-empty">' + t(locating ? 'locating' : 'loading') + '</div>';
     else {
       var territory = Number(hist.territory) ||
         Number(OC.Overlay && OC.Overlay.territoryId) ||
         Number(OC.MAP && OC.MAP.territory) || 0;
-      h += section(t('ce'), hist.ce, 'ce', n, null, territory, hist);
-      h += section(t('fate'), hist.fate, 'fate', n, null, territory, hist);
-      h += section(t('pot'), hist.pot, 'pot', n, OC.Pots.status(hist.pot, n), territory, hist);
+      var filter = OC.State && OC.State.battleFilter || 'all';
+      var counts = { all: 0, active: 0, ready: 0 };
+      var sections = ['ce', 'fate', 'pot'].map(function (type) {
+        var pot = type === 'pot' && OC.Pots.status(hist.pot, n);
+        return section(t(type), hist[type], type, n, pot, territory, hist, filter, counts);
+      });
+      h += '<div class="battle-filters">';
+      Object.keys(counts).forEach(function (key) {
+        h += '<button data-battle-filter="' + key + '" aria-pressed="' + (filter === key) + '">' +
+          esc(t('battle_' + key)) + ' <b>' + counts[key] + '</b></button>';
+      });
+      h += '</div>' + sections.join('');
     }
     h += '</div>';
     host.innerHTML = h;
@@ -134,7 +161,7 @@
     if (!host) return;
     if (!view || !view.active || view.dismissed) {
       host.classList.add('hidden');
-      host.innerHTML = '';
+      host.innerHTML = host._ocHtml = '';
       return;
     }
 
@@ -161,10 +188,10 @@
     }
     h += '<div class="tg-meta">' + esc(t('treasure_candidates')) + ' ' + view.candidateCount +
       ' · ' + esc(t('treasure_safe')) + ' ' + view.safeCount;
-    if (view.lastDirection) h += ' · ' + esc(t('treasure_reported')) + ' ' + esc(view.lastDirection);
+    if (view.lastDirection) h += ' · ' + esc(t('treasure_reported')) + ' ' + esc(view.lastDirectionKey ? t('direction_' + view.lastDirectionKey) : view.lastDirection);
     h += '</div>';
     if (view.target && view.target.dangerous) h += '<div class="tg-danger">⚠ ' + esc(t('treasure_danger')) + '</div>';
-    host.innerHTML = h;
+    if (host._ocHtml !== h) host.innerHTML = host._ocHtml = h;
     host.classList.remove('hidden');
     host.classList.toggle('danger', !!(view.target && view.target.dangerous));
   };
@@ -173,7 +200,7 @@
     if (!host) return;
     if (!view || !view.active) {
       host.classList.add('hidden');
-      host.innerHTML = '';
+      host.innerHTML = host._ocHtml = '';
       return;
     }
 
@@ -225,7 +252,7 @@
       '<button type="button" data-route-action="restart">' + esc(t('route_restart')) + '</button>' +
       '<button type="button" data-route-action="next"' + (!view || view.complete || (!view.target && !view.transition) ? ' disabled' : '') + '>' + esc(t(view && view.transition ? 'route_continue' : 'route_next')) + '</button>' +
       '</div>';
-    host.innerHTML = h;
+    if (host._ocHtml !== h) host.innerHTML = host._ocHtml = h;
     host.classList.remove('hidden');
   };
 
@@ -239,6 +266,11 @@
         if (!map || !image) return;
         if (!image.getAttribute('src')) image.setAttribute('src', button.getAttribute('data-monster-image'));
         map.classList.toggle('hidden');
+        button.textContent = button.textContent.replace(/^[▸▾]/, map.classList.contains('hidden') ? '▸' : '▾');
+        if (OC.State) {
+          OC.State.expandedMonsters = OC.State.expandedMonsters || {};
+          OC.State.expandedMonsters[button.getAttribute('data-ce')] = !map.classList.contains('hidden');
+        }
         button.setAttribute('aria-expanded', map.classList.contains('hidden') ? 'false' : 'true');
       });
     });
@@ -268,20 +300,35 @@
     });
   }
 
-  function section(title, arr, type, n, potStatus, territory, hist) {
-    var h = '<div class="p-sec"><div class="p-sec-h">' + title + '</div>';
+  function section(title, arr, type, n, potStatus, territory, hist, filter, counts) {
+    var h = '';
     completeHistory(arr, type, territory).forEach(function (e) {
       var def = type === 'ce' ? OC.CES[e.fate_id] : type === 'pot' ? OC.POTS[e.fate_id] : OC.FATES[e.fate_id];
-      if (def) h += rowHtml(e, def, type, n, potStatus, territory, hist);
+      if (!def) return;
+      var alive = type === 'pot'
+        ? !!(potStatus && potStatus.alive && potStatus.side === def.side)
+        : historyAlive(e, hist);
+      var cooldown = type === 'ce' && def.type !== 'tower' ? cooldownEnd(e) : 0;
+      var ready = !alive && type === 'ce' && def.type !== 'tower' && n >= cooldown;
+      if (!alive && cooldown > n) UI.nextCooldown = Math.min(UI.nextCooldown, cooldown);
+      counts.all++;
+      if (alive) counts.active++;
+      if (ready) counts.ready++;
+      if (filter === 'active' && !alive || filter === 'ready' && !ready) return;
+      h += rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown);
     });
-    return h + '</div>';
+    return h ? '<div class="p-sec"><div class="p-sec-h">' + title + '</div>' + h + '</div>' : '';
   }
-  function rowHtml(e, def, type, n, potStatus, territory, hist) {
-    var alive = type === 'pot'
-      ? !!(potStatus && potStatus.alive && potStatus.side === def.side)
-      : historyAlive(e, hist);
+  function cooldownEnd(e) {
+    var base = e.last_seen > 0 ? e.last_seen : e.death_time;
+    return base > 0 ? Number(base) + avgInterval(e) : 0;
+  }
+  function rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown) {
     var cls = 'p-row ' + type + (alive ? ' alive' : '') + (def.type === 'tower' ? ' tower' : '');
-    var h = '<div class="' + cls + '"><div class="p-row-top"><span class="p-name">' + UI.weaknessIcons(def.weakness) + esc(nm(def.name)) + '</span>' + badge(e, def, n, alive, type, potStatus, territory) + '</div>';
+    var ping = OC.MAP && OC.MAP.encounters && OC.MAP.encounters[e.fate_id] ? ' data-ping="' + Number(e.fate_id) + '"' : '';
+    var h = '<div class="' + cls + '"' + ping + '><div class="p-row-top"><span class="p-name">' +
+      UI.weaknessIcons(def.weakness) + esc(nm(def.name)) + '</span>' +
+      badge(e, def, n, alive, type, potStatus, territory, cooldown) + '</div>';
     var tags = '';
     if (def.type === 'tower') {
       tags += '<span class="tag tw">' + t('tower') + '</span>';
@@ -290,9 +337,13 @@
     var monsterMap = '';
     if (def.spawn_type && def.monster) {
       if (def.monster_image) {
-        tags += '<button type="button" class="tag mob mob-loc" data-monster-image="' + esc(def.monster_image) +
-          '" aria-expanded="false" title="' + esc(t('loc')) + '">▸ ' + esc(nm(def.monster)) + '</button>';
-        monsterMap = '<div class="monster-map hidden"><img alt="' + esc(nm(def.monster)) + ' ' + esc(t('loc')) + '"></div>';
+        var expanded = !!(OC.State && OC.State.expandedMonsters && OC.State.expandedMonsters[e.fate_id]);
+        var src = esc(def.monster_image);
+        tags += '<button type="button" class="tag mob mob-loc" data-monster-image="' + src +
+          '" data-ce="' + Number(e.fate_id) + '" aria-expanded="' + expanded + '" title="' + esc(t('loc')) +
+          '">' + (expanded ? '▾ ' : '▸ ') + esc(nm(def.monster)) + '</button>';
+        monsterMap = '<div class="monster-map' + (expanded ? '' : ' hidden') + '"><img' +
+          (expanded ? ' src="' + src + '"' : '') + ' alt="' + esc(nm(def.monster)) + ' ' + esc(t('loc')) + '"></div>';
       } else {
         tags += '<span class="tag mob">▸ ' + esc(nm(def.monster)) + '</span>';
       }
@@ -327,7 +378,7 @@
     hist = hist || {};
     var tags = '';
     var last = e.last_seen > 0 ? Number(e.last_seen) : (e.death_time > 0 ? Number(e.death_time) : 0);
-    if (last > 0) tags += '<span class="tag tower-stat">' + UI.timerText('last', last, n) + '</span>';
+    if (last > 0) tags += span('tag tower-stat', 'last', last);
     var killedCes = Math.max(0, Number(e.killed_ces) || 0);
     var killedFates = Math.max(0, Number(e.killed_fates) || 0);
     var reduced = killedCes * 300 + killedFates * 60;
@@ -358,7 +409,7 @@
     }
     return tags;
   }
-  function badge(e, def, n, alive, type, potStatus, territory) {
+  function badge(e, def, n, alive, type, potStatus, territory, cooldown) {
     if (alive) {
       if (e.spawn_time > 0) return span('bdg alive', 'alive', e.spawn_time);
       return '<span class="bdg alive">● ' + t(type === 'pot' ? 'pot_active' : 'ce_active') + '</span>';
@@ -368,8 +419,7 @@
         var predicted = towerPrediction(e, territory);
         return predicted ? span('bdg tower-eta', 'tower_eta', predicted) : '<span class="bdg unk">' + t('unknown') + '</span>';
       }
-      var base = e.last_seen > 0 ? e.last_seen : (e.death_time > 0 ? e.death_time : 0);
-      if (base > 0) { var na = base + avgInterval(e); return span('bdg ' + (n >= na ? 'canpop' : 'gone'), 'cd', na); }
+      if (cooldown) return span('bdg ' + (n >= cooldown ? 'canpop' : 'gone'), 'cd', cooldown);
       return span('bdg canpop', 'canpop', 0); // Never-seen encounters are triggerable.
     }
     if (type === 'pot') {
@@ -400,15 +450,16 @@
   // Update timer text in place to preserve scroll and prevent flicker.
   UI.tickPanel = function () {
     var now = Math.floor(Date.now() / 1000);
-    var expiredPot = false;
+    var expired = now >= UI.nextCooldown;
+    if (expired) UI.nextCooldown = Infinity;
     document.querySelectorAll('#popover [data-tk]').forEach(function (el) {
       var kind = el.getAttribute('data-tk');
       var target = Number(el.getAttribute('data-tv')) || 0;
       el.textContent = UI.timerText(kind, target, now);
       if (kind === 'cd') el.className = 'bdg ' + (now >= target ? 'canpop' : 'gone');
-      if (kind === 'eta' && now >= target) expiredPot = true;
+      if (kind === 'eta' && now >= target) expired = true;
     });
-    return expiredPot;
+    return expired;
   };
 
   // Notifications.
@@ -426,6 +477,7 @@
     el.className = 'toast toast-' + kind;
     el.innerHTML = '<div class="toast-title">' + esc(title) + '</div>' + (body ? '<div class="toast-body">' + esc(body) + '</div>' : '');
     w.appendChild(el);
+    while (w.childElementCount > 3) w.firstElementChild.remove();
     setTimeout(function () { el.classList.add('show'); }, 20);
     setTimeout(function () { el.classList.remove('show'); setTimeout(function () { el.remove(); }, 400); }, 8000);
   };

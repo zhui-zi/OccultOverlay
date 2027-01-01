@@ -64,14 +64,13 @@
   var BINDING_ROLLOVER_GRACE_MS = 15000;
   var MIN_ISLAND_EVIDENCE = 3;
 
-  var State = OC.State = { highlights: [], detail: null, detailId: null, detailLocating: false };
+  var State = OC.State = { highlights: [], expandedMonsters: {}, battleFilter: 'all', detail: null, detailId: null, detailLocating: false };
 
   var App = OC.App = {
     openPanel: null,
     settingsSection: 'general',
     collapsed: false,
     _dc: [],        // Deduplicated Magic Pot overview, sorted for display.
-    _dcTick: 0,
 
     trackerCheckDelayMs: function () {
       return 2500 + Math.floor(Math.random() * 1500);
@@ -99,6 +98,7 @@
         global.innerHeight,
         global.devicePixelRatio
       );
+      this._uiScale = effective;
       document.documentElement.style.setProperty('--ui-scale', effective);
       return effective;
     },
@@ -180,7 +180,7 @@
       if (OC.Radar) {
         OC.Radar.onChange(function () {
           OC.Map.updateRadar(document.getElementById('mapLayer'));
-          App.updateRadar();
+          App.updateRadar(true);
         });
         OC.Radar.onAlert(function (target) { App.alertRadar(target); });
         OC.Radar.start(OC.Overlay);
@@ -259,10 +259,21 @@
         var action = routeAction.getAttribute('data-route-action');
         if (action === 'previous') OC.Route.previous();
         else if (action === 'next') OC.Route.next();
-        else if (action === 'restart') OC.Route.restartNearest(OC.Overlay.territoryId, OC.Overlay.playerPos);
+        else if (action === 'restart') OC.Route.restartNearest(OC.Overlay.territoryId || (OC.MAP && OC.MAP.territory), OC.Overlay.playerPos);
       });
       var pop = document.getElementById('popover');
       pop.addEventListener('click', function (e) {
+        var filter = e.target.closest('[data-battle-filter]');
+        if (filter) {
+          State.battleFilter = filter.getAttribute('data-battle-filter');
+          App.renderPanel();
+          var body = pop.querySelector('.panel-body');
+          if (body) body.scrollTop = 0;
+          return;
+        }
+        if (e.target.closest('[data-retry]')) return App.showIsland(State.detailId, State.detailRowId);
+        var row = e.target.closest('[data-ping]');
+        if (row && !e.target.closest('button')) App.pingEncounter(Number(row.getAttribute('data-ping')));
         if (e.target.closest('[data-close]')) App.closePanel();
       });
     },
@@ -278,8 +289,18 @@
       app.querySelectorAll('.rbtn[data-panel]').forEach(function (b) {
         b.addEventListener('click', function () { App.togglePanel(b.getAttribute('data-panel')); });
       });
+      this.syncPanelButtons();
       var routeButton = app.querySelector('[data-route-toggle]');
       if (routeButton) routeButton.addEventListener('click', function () { App.toggleRouteGuide(); });
+    },
+
+    syncPanelButtons: function () {
+      if (!document.querySelectorAll) return;
+      document.querySelectorAll('.rail [data-panel]').forEach(function (button) {
+        var active = button.getAttribute('data-panel') === App.openPanel;
+        button.classList.toggle('on', active);
+        button.setAttribute('aria-pressed', String(active));
+      });
     },
 
     refreshRail: function () {
@@ -292,8 +313,7 @@
     toggleCollapse: function () {
       this.collapsed = !this.collapsed;
       OC.Settings.set('collapsed', this.collapsed);
-      var conn = document.getElementById('chip-conn');
-      if (conn) conn.title = t(this.collapsed ? 'expand' : 'collapse');
+      this.updateChips();
       this.updateMapVisible();
     },
 
@@ -481,7 +501,6 @@
         this._island = null;
         if (!canPromoteCanonical) {
           this._potAlertedFor = null;
-          this._alerted = {};
         }
       }
       if (record) this.applyIslandRecord(record, this.myIslandId);
@@ -905,7 +924,7 @@
 
     queueIslandUpload: function (fingerprint, immediate, context) {
       if (!this.myIslandRowId || !OC.Overlay.connected || !OC.Overlay.inOccult) return;
-      this._pendingUploadFingerprint = fingerprint || this.instanceEvidence().fingerprint || this.myIslandFingerprint;
+      this._pendingUploadFingerprint = fingerprint || '';
       if (context) this._pendingTrackerContext = context;
       if (this._uploadTimer) clearTimeout(this._uploadTimer);
       this._uploadTimer = setTimeout(function () {
@@ -936,23 +955,25 @@
             return false;
           }
           var targetDc = Number(App.myIslandDatacenter) || normalizeDc(OC.Overlay.playerDc);
-          var fingerprint = App._pendingUploadFingerprint || App.myIslandFingerprint;
+          var fingerprint = App._pendingUploadFingerprint;
           App._pendingUploadFingerprint = '';
           var trackerContext = App._pendingTrackerContext;
           App._pendingTrackerContext = null;
           if (trackerContext && OC.FATES[Number(trackerContext.fateId)] && Number(trackerContext.spawnEpoch) > 0) {
-            fingerprint = targetDc === Number(trackerContext.dc) || !OC.Pots || !OC.Pots.contextFingerprint
+            fingerprint = targetDc === Number(trackerContext.dc)
               ? trackerContext.fingerprint
               : OC.Pots.contextFingerprint(targetDc, Number(trackerContext.fateId), Number(trackerContext.spawnEpoch));
-          } else if (!fingerprint) {
+          } else {
             var ev = App.instanceEvidence();
             if (targetDc && isCnDc(targetDc) && targetDc !== CN_PRIMARY_DC) {
-              var legacyMatch = (ev.legacyQueries || []).filter(function (entry) {
+              var legacyMatch = (ev.legacyQueries || []).find(function (entry) {
                 return Number(entry.dc) === targetDc;
-              })[0];
-              fingerprint = (legacyMatch && legacyMatch.exact) || ev.fingerprint;
+              });
+              var bound = App.myIslandFingerprint;
+              if (bound === ev.fingerprint || (ev.fingerprints || []).indexOf(bound) >= 0) bound = '';
+              fingerprint = (legacyMatch && legacyMatch.exact) || bound;
             } else {
-              fingerprint = ev.fingerprint;
+              fingerprint = fingerprint || ev.fingerprint || App.myIslandFingerprint;
             }
           }
           var pendingTowerProgress = App._pendingTowerProgress;
@@ -1004,12 +1025,19 @@
       this._bindingRolloverUntil = 0;
       this._previewIsland = null; this._dcRows = []; this._dc = []; this._islands = []; this._dcLoaded = false;
       this._island = null; this._potAlertedFor = null; this._alerted = {};
+      releaseSpawnClaims(this._claimedAlerts);
+      this._claimedAlerts = {};
+      this._alertLast = {};
+      this._alertQueue = [];
+      State.ping = null;
+      State.detailError = false;
       this._highlightMissingSince = {};
       this._lastIslandFetch = 0; this._lastDcFetch = 0;
       if (!preserveLocal) this._localPot = null; // Local Pot observations are instance-scoped.
       State.detail = null; State.detailId = null;
       State.detailLocating = this.openPanel === 'battle';
       if (!preserveLocal) {
+        State.expandedMonsters = {};
         if (OC.Overlay.resetMemory) OC.Overlay.resetMemory();
         else OC.Overlay.memActive = {};
         OC.State.highlights = [];
@@ -1033,6 +1061,17 @@
       this.updateRadar();
     },
 
+    pingEncounter: function (id) {
+      if (!OC.MAP || !OC.MAP.encounters || !OC.MAP.encounters[id]) return;
+      State.ping = id;
+      OC.Map.updateHighlights(document.getElementById('mapLayer'));
+      clearTimeout(this._pingTimer);
+      this._pingTimer = setTimeout(function () {
+        State.ping = null;
+        OC.Map.updateHighlights(document.getElementById('mapLayer'));
+      }, 3500);
+    },
+
     togglePanel: function (which) {
       if (which === 'dcpots' && !this.showsCnDcOverview()) return;
       if (this.openPanel === which) return this.closePanel();
@@ -1045,6 +1084,7 @@
       this.openPanel = null;
       State.detailId = null; State.detail = null; State.detailLocating = false;
       document.getElementById('popover').classList.add('hidden');
+      this.syncPanelButtons();
       this.updateMapPlacement();
     },
 
@@ -1060,6 +1100,7 @@
       pop.classList.toggle('compact', this.openPanel === 'dcpots');
       var newBody = pop.querySelector('.panel-body');
       if (newBody && scroll) newBody.scrollTop = scroll;
+      this.syncPanelButtons();
       this.updateMapPlacement();
     },
 
@@ -1073,21 +1114,32 @@
       var pop = document.getElementById('popover');
       pop.classList.remove('hidden');
       OC.UI.renderBattlePanel(pop, null, null, true);
+      this.syncPanelButtons();
       this.updateMapPlacement();
       this.locateMyIslandFast(true);
       this.fetchDc(true);
     },
 
     showIsland: function (id, rowId) {
+      State.detailError = false;
+      State.detailRowId = rowId;
+      var generation = this._locateGeneration || 0;
       State.detail = null; State.detailId = id; State.detailLocating = false;
       this.openPanel = 'battle';
       document.getElementById('popover').classList.remove('hidden');
       OC.UI.renderBattlePanel(document.getElementById('popover'), null, id); // Empty detail state while loading.
+      this.syncPanelButtons();
       this.updateMapPlacement();
       var request = rowId ? OC.Api.fetchTrackerRow(rowId) : OC.Api.fetchTracker(id);
-      request.then(function (rec) {
-        if (!rec) return;
-        if (App.openPanel !== 'battle' || State.detailId !== id) return;
+      this._detailRequest = request;
+      return request.catch(function () { return null; }).then(function (rec) {
+        if (App.openPanel !== 'battle' || State.detailId !== id || App._detailRequest !== request ||
+            generation !== (App._locateGeneration || 0) || State.detail) return;
+        if (!rec) {
+          State.detailError = true;
+          App.renderPanel();
+          return;
+        }
         var territory = Number(rec.territory) || Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
         State.detail = {
           territory: territory,
@@ -1097,34 +1149,29 @@
           pot: pj(rec.pot_history)
         };
         App.renderPanel();
-      }).catch(function () {});
-    },
-
-    updateVisibility: function () {
-      var app = document.getElementById('app'); if (!app) return;
-      var show = OC.Overlay.inOccult || !OC.Overlay.connected;
-      app.style.visibility = show ? '' : 'hidden';
-      var toasts = document.getElementById('toasts');
-      if (toasts) toasts.style.visibility = show ? '' : 'hidden';
+      });
     },
 
     updateChips: function () {
-      // Advance the 30-minute cycle between five-second network refreshes so the timer
-      // does not remain at "soon" after zero.
-      if (this._dcRows) {
-        this._dc = OC.Pots.dcOverview(this._dcRows, now());
-      }
+      var timestamp = now();
+      var expired = this._dc.some(function (item) {
+        if (item.lastUpdate != null && isFinite(item.lastUpdate)) item.ago = timestamp - item.lastUpdate;
+        item.etaSec = item.nextEpoch - timestamp;
+        return item.etaSec <= 0;
+      });
+      if (expired && this._dcRows) this._dc = OC.Pots.dcOverview(this._dcRows, timestamp);
       var conn = document.getElementById('chip-conn');
       if (conn) {
         conn.title = t(this.collapsed ? 'expand' : 'collapse');
         var c = OC.Overlay.connected;
         var zone = c ? (OC.Overlay.inOccult ? t('in_occult') : (OC.Overlay.zoneName || t('not_in_occult'))) : t('disconnected');
-        conn.innerHTML = '<span class="dot ' + (c ? 'ok' : 'off') + '"></span>' + OC.UI.esc(zone);
+        var connection = '<span class="dot ' + (c ? 'ok' : 'off') + '"></span>' + OC.UI.esc(zone) +
+          '<span class="chevron">' + (this.collapsed ? '▸' : '▾') + '</span>';
+        if (conn._ocHtml !== connection) conn.innerHTML = conn._ocHtml = connection;
       }
       var pot = document.getElementById('chip-pot');
       if (pot) {
         pot.title = t('my_island_hint');
-        this.resolveMyIsland();
         var mine = this.localPotInfo();
         var body = '<span class="chip-k">' + t('pot') + '</span>';
         var ready = false;
@@ -1140,10 +1187,10 @@
           body += '<span class="s">' + t('island_unknown') + '</span>';
         }
         pot.classList.toggle('ready', ready);
-        pot.innerHTML = body;
+        if (pot._ocHtml !== body) pot.innerHTML = pot._ocHtml = body;
       }
       this.updateActive();
-      this.updateRadarPlacement();
+      this.schedulePlacement();
     },
 
     localInstanceSignalCount: function (evidence) {
@@ -1420,7 +1467,7 @@
       var localDirectorsAreAuthoritative = OC.Overlay.connected && OC.Overlay.inOccult;
       var observedNow = now();
       cloud = (cloud || []).map(function (entry) {
-        var copy = JSON.parse(JSON.stringify(entry));
+        var copy = Object.assign({}, entry);
         var observation = local[Number(copy.fate_id)];
         if (localDirectorsAreAuthoritative && isActiveCandidate(copy) &&
             !(observation && observation.active)) {
@@ -1515,15 +1562,12 @@
       }
       var html = chips.map(function (chip) { return chip.html; }).join('');
       // Preserve unchanged nodes; replacing the container makes ACT Chromium flash every chip.
-      if (box._ocActiveHtml === html) {
-        this.updateRadarPlacement();
-        return;
-      }
+      if (box._ocActiveHtml === html) return;
       box._ocActiveHtml = html;
       if (!box.querySelectorAll || !box.insertBefore || !box.removeChild ||
           !document.createElement) {
         box.innerHTML = html;
-        this.updateRadarPlacement();
+        this.schedulePlacement();
         return;
       }
       var existing = {};
@@ -1548,7 +1592,7 @@
       Object.keys(existing).forEach(function (id) {
         box.removeChild(existing[id]);
       });
-      this.updateRadarPlacement();
+      this.schedulePlacement();
     },
 
     updateTreasureGuide: function (view) {
@@ -1561,7 +1605,7 @@
     toggleRouteGuide: function () {
       if (!OC.Route) return;
       if (OC.Route.isActive && OC.Route.isActive()) OC.Route.pause();
-      else OC.Route.open(OC.Overlay.territoryId, OC.Overlay.playerPos);
+      else OC.Route.open(OC.Overlay.territoryId || (OC.MAP && OC.MAP.territory), OC.Overlay.playerPos);
     },
 
     updateRouteGuide: function (view) {
@@ -1588,131 +1632,142 @@
       var route = document.getElementById('route-guide');
       var routeVisible = !!(route && route.classList && !route.classList.contains('hidden'));
       if (dock && dock.classList) dock.classList.toggle('hidden', !routeVisible);
-      this.updateMapPlacement();
+      this.schedulePlacement();
+    },
+
+    schedulePlacement: function () {
+      if (!global.requestAnimationFrame) return this.updateRadarPlacement();
+      if (this._placementPending) return;
+      this._placementPending = true;
+      global.requestAnimationFrame(function () {
+        App._placementPending = false;
+        App.updateRadarPlacement();
+      });
     },
 
     updateRadarPlacement: function () {
-      var host = document.getElementById('radar-panel');
-      if (!host || !host.style) {
-        this.updateMapPlacement();
-        return;
-      }
-      var pinned = !!OC.Settings.get('radarPinned');
-      var app = document.getElementById('app');
-      var noMap = !!(app && app.classList && app.classList.contains && app.classList.contains('no-map'));
-      if (!pinned || !noMap) {
-        host.style.top = '';
-        host.style.bottom = '';
-        this.updateMapPlacement();
-        return;
-      }
-      var top = 8;
-      var chips = document.getElementById('status-chips');
-      if (chips) top = Math.max(top, Number(chips.offsetTop || 0) + Number(chips.offsetHeight || 0) + 8);
-      host.style.top = Math.ceil(top) + 'px';
-      host.style.bottom = 'auto';
-      this.updateMapPlacement();
+      return this.updateMapPlacement();
     },
 
     updateMapPlacement: function () {
       var layer = document.getElementById('mapLayer');
       if (!layer || !layer.style) return 0;
+      function visible(el) {
+        return el && !(el.classList && el.classList.contains('hidden'));
+      }
+      function rect(el) {
+        return el && el.getBoundingClientRect ? el.getBoundingClientRect() : {};
+      }
       var app = document.getElementById('app');
-      var appRect = app && app.getBoundingClientRect ? app.getBoundingClientRect() : null;
-      var appTop = appRect && isFinite(appRect.top) ? Number(appRect.top) : 0;
-      var appLeft = appRect && isFinite(appRect.left) ? Number(appRect.left) : 0;
-      var appRight = appRect && isFinite(appRect.right) ? Number(appRect.right) :
-        appLeft + Number(appRect && appRect.width || 0);
-      var noMap = !!(app && app.classList && app.classList.contains && app.classList.contains('no-map'));
-      var topEdge = 0;
-      var leftEdge = 0;
-      var rightInset = 56;
-      var bottom = 0;
-      var radarDockBottom = false;
+      var bounds = rect(app);
+      var width = bounds.width || global.innerWidth || 0;
+      var height = bounds.height || global.innerHeight || 0;
+      var scale = this._uiScale || 1;
+      var noMap = !!(app && app.classList && app.classList.contains('no-map'));
+      var rail = !noMap && document.querySelector && document.querySelector('.rail');
+      var railRect = rect(rail);
+      var railInset = isFinite(railRect.left) ? Math.max(56, (bounds.right || width) - railRect.left + 8) : 56;
+      var chips = document.getElementById('status-chips');
+      var top = chips ? Math.ceil((rect(chips).bottom || 0) - (bounds.top || 0) + 8) : 0;
+      var stack = document.getElementById('guide-stack');
+      var dock = document.getElementById('route-dock');
+      var route = document.getElementById('route-guide');
+      var radar = document.getElementById('radar-panel');
+      var pop = document.getElementById('popover');
+      var guideRect = visible(stack) && rect(stack);
+      var radarRect = visible(radar) && rect(radar);
+      var routeRect = !noMap && visible(dock) && rect(route || dock);
+      var popRect = visible(pop) && rect(pop);
+      var popRight = rail && width - railInset >= 280 ? railInset + 4 : 8;
+      var popWidth = Math.max(0, width - popRight - 8);
+      var popInset = popRect ? popRight + popRect.width + 8 : 0;
+      var available = Math.max(0, height - top);
+      var naturalRadar = radarRect ? Math.max(radarRect.height, (radar.scrollHeight || 0) * scale) : 0;
+      var radarHeight = Math.min(naturalRadar, available * 0.4);
+      var radarSpace = radarHeight ? Math.ceil(radarHeight + 16) : 0;
+      var guideWidth = guideRect ? guideRect.right - (bounds.left || 0) + 8 : 0;
+      var routeWidth = routeRect ? (routeRect.width || 248 * scale) + 16 : 0;
+      var routeHeight = routeRect ? Math.max(routeRect.height, (route && route.scrollHeight || 0) * scale) : 0;
+      var radarWidth = radarRect ? radarRect.right - (bounds.left || 0) + 8 : 0;
+      var controlsWidth = Math.max(guideWidth, routeWidth, radarWidth);
+      var alongside = width - controlsWidth - popRight;
+      if (controlsWidth && alongside >= 210 * scale) popWidth = alongside;
+      var stackPopover = popRect && controlsWidth && alongside < 210 * scale;
+      var leftEdge, rightInset, radarDockBottom, renderedMapSize;
 
-      function includeTop(element) {
-        if (!element) return;
-        if (element.classList && element.classList.contains && element.classList.contains('hidden')) return;
-        var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : null;
-        var edge = rect && isFinite(rect.bottom)
-          ? Number(rect.bottom) - appTop
-          : Number(element.offsetTop || 0) + Number(element.offsetHeight || 0);
-        topEdge = Math.max(topEdge, edge);
+      function fitMap(left) {
+        leftEdge = left;
+        rightInset = width - left - popInset >= 220 ? Math.max(railInset, popInset) : railInset;
+        var sideLeft = Math.max(left, radarWidth);
+        var sideMapSize = Math.min(width - rightInset - sideLeft, available);
+        var bottomMapSize = Math.min(width - rightInset - left, available - radarSpace);
+        radarDockBottom = !!radarRect && bottomMapSize > sideMapSize;
+        if (!radarDockBottom) leftEdge = sideLeft;
+        renderedMapSize = Math.max(0, radarDockBottom ? bottomMapSize : sideMapSize);
       }
+      fitMap(guideWidth);
+      var mapBottom = top + renderedMapSize;
+      var naturalGuide = guideRect ? Math.max(guideRect.height, (stack.scrollHeight || 0) * scale) : 0;
+      var below = routeRect && !radarDockBottom && renderedMapSize >= naturalGuide &&
+        height - mapBottom - 8 - radarSpace >= Math.max(176, routeHeight);
+      if (routeRect && !below) fitMap(Math.max(guideWidth, routeWidth));
 
-      function includeLeft(element) {
-        if (!element || (element.classList && element.classList.contains && element.classList.contains('hidden'))) return;
-        var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : null;
-        var edge = rect && isFinite(rect.right)
-          ? Number(rect.right) - appLeft
-          : Number(element.offsetLeft || 0) + Number(element.offsetWidth || 0);
-        leftEdge = Math.max(leftEdge, edge + 8);
+      // Stack vertically if the scaled controls leave no useful map column.
+      var narrow = !noMap && (stackPopover || (leftEdge && width - leftEdge - railInset < 220));
+      var mapTop = top;
+      if (narrow) {
+        below = false;
+        leftEdge = 0;
+        rightInset = railInset;
+        radarDockBottom = !!radarRect;
       }
-
-      function includeRight(element) {
-        if (!element || (element.classList && element.classList.contains && element.classList.contains('hidden'))) return;
-        var rect = element.getBoundingClientRect ? element.getBoundingClientRect() : null;
-        if (rect && isFinite(rect.left) && appRight > appLeft) {
-          rightInset = Math.max(rightInset, appRight - Number(rect.left) + 8);
-        }
+      var popHeight = stackPopover ? Math.min(available * 0.4, (available - radarSpace) * 0.55) : available - 8;
+      var pinned = noMap && OC.Settings.get('radarPinned');
+      var controlsTop = top + (stackPopover ? popHeight + 8 : 0);
+      var guideTop = controlsTop + (pinned ? radarSpace : 0);
+      var free = Math.max(0, available - radarSpace - 8);
+      if (stackPopover) free = Math.max(0, free - popHeight - 8);
+      else if (narrow) free = Math.max(0, free - Math.min(width - railInset, available * 0.32) - 8);
+      var guideLimit = routeRect && !below ? Math.max((free - 8) / 2, free - routeHeight - 8) : free;
+      var guideHeight = Math.max(0, Math.min(naturalGuide, guideLimit));
+      var routeTop = below ? mapBottom + 8 : guideTop + (guideHeight ? guideHeight + 8 : 0);
+      var routeLimit = Math.max(0, free - (routeTop - guideTop));
+      if (narrow) mapTop = stackPopover ? top : routeTop + (routeRect ? Math.min(routeHeight, routeLimit) + 8 : 0);
+      function constrain(el, natural, limit) {
+        if (!el || !el.style) return;
+        el.style.maxHeight = Math.max(0, limit) / scale + 'px';
+        if (el.classList && el.classList.toggle) el.classList.toggle('scrollable', natural > limit);
       }
-
-      includeTop(document.getElementById('status-chips'));
-      if (noMap && OC.Settings.get('radarPinned')) includeTop(document.getElementById('radar-panel'));
-      if (!noMap) {
-        includeLeft(document.getElementById('guide-stack'));
-        includeRight(document.getElementById('popover'));
-
-        var radar = document.getElementById('radar-panel');
-        var radarVisible = !!(radar && (!radar.classList || !radar.classList.contains('hidden')));
-        if (radarVisible) {
-          var radarRect = radar.getBoundingClientRect ? radar.getBoundingClientRect() : null;
-          var radarRight = radarRect && isFinite(radarRect.right)
-            ? Number(radarRect.right) - appLeft + 8
-            : Number(radar.offsetLeft || 0) + Number(radar.offsetWidth || 0) + 8;
-          var radarHeight = radarRect && isFinite(radarRect.height)
-            ? Number(radarRect.height)
-            : Number(radar.offsetHeight || 0);
-          var top = topEdge > 0 ? Math.max(0, Math.ceil(topEdge + 8)) : 0;
-          var appHeight = appRect && isFinite(appRect.height) ? Number(appRect.height) : 0;
-          var availableWidth = Math.max(0, appRight - appLeft - rightInset);
-          var availableHeight = Math.max(0, appHeight - top);
-          var sideLeft = Math.max(leftEdge, radarRight);
-          var sideMapSize = Math.min(Math.max(0, availableWidth - sideLeft), availableHeight);
-          var bottomInset = Math.ceil(radarHeight + 16);
-          var bottomMapSize = Math.min(Math.max(0, availableWidth - leftEdge), Math.max(0, availableHeight - bottomInset));
-          if (bottomMapSize > sideMapSize) {
-            bottom = bottomInset;
-            radarDockBottom = true;
-          } else {
-            leftEdge = sideLeft;
-          }
-        }
+      if (stack && stack.style) stack.style.top = guideTop / scale + 'px';
+      constrain(stack, naturalGuide, guideLimit);
+      if (pop && pop.style) {
+        pop.style.top = top / scale + 'px';
+        pop.style.maxHeight = Math.max(0, popHeight) / scale + 'px';
+        pop.style.right = popRight / scale + 'px';
+        pop.style.maxWidth = popWidth / scale + 'px';
       }
-
-      var top = topEdge > 0 ? Math.max(0, Math.ceil(topEdge + 8)) : 0;
-      layer.style.top = top + 'px';
-      layer.style.bottom = bottom + 'px';
+      if (dock && dock.style) dock.style.top = Math.ceil(routeTop) + 'px';
+      constrain(route, routeHeight, routeLimit);
+      if (radar && radar.style) {
+        radar.classList.toggle('dock-bottom', !noMap && radarDockBottom);
+        radar.style.top = pinned ? controlsTop / scale + 'px' : '';
+        radar.style.bottom = pinned ? 'auto' : '';
+        constrain(radar, naturalRadar, available * 0.4);
+      }
+      if (document.documentElement && document.documentElement.style) {
+        document.documentElement.style.setProperty('--toast-bottom', (!noMap && radarSpace ? radarSpace / scale : 10) + 'px');
+      }
+      if (pinned && radarRect) mapTop += radarHeight + 8;
+      layer.style.top = Math.ceil(mapTop) + 'px';
+      var bottom = radarDockBottom ? radarSpace : 0;
+      if (stackPopover) bottom += free + 8;
+      layer.style.bottom = (noMap ? 0 : bottom) + 'px';
       layer.style.left = (noMap ? 0 : Math.ceil(leftEdge)) + 'px';
       layer.style.right = (noMap ? 56 : Math.ceil(rightInset)) + 'px';
-      var routeDock = document.getElementById('route-dock');
-      if (routeDock && routeDock.style) {
-        var layerRect = !noMap && layer.getBoundingClientRect ? layer.getBoundingClientRect() : null;
-        if (layerRect && isFinite(layerRect.top) && isFinite(layerRect.width) && isFinite(layerRect.height)) {
-          var renderedMapSize = Math.min(Number(layerRect.width), Number(layerRect.height));
-          routeDock.style.top = Math.ceil(Number(layerRect.top) - appTop + renderedMapSize + 8) + 'px';
-        } else {
-          routeDock.style.top = '';
-        }
-      }
-      var radarPanel = document.getElementById('radar-panel');
-      if (!noMap && radarPanel && radarPanel.style) {
-        radarPanel.classList.toggle('dock-bottom', radarDockBottom);
-      }
-      return top;
+      return mapTop;
     },
 
-    updateRadar: function () {
+    updateRadar: function (defer) {
       var host = document.getElementById('radar-panel');
       if (!host) return;
       var allTargets = OC.Radar && OC.Radar.targets ? OC.Radar.targets() : [];
@@ -1733,9 +1788,8 @@
       if (pinned) host.classList.add('pinned'); else host.classList.remove('pinned');
       if (!radarEnabled || !allTargets.length || (noMap && !pinned)) {
         host.classList.add('hidden');
-        host.innerHTML = '';
-        this.updateRadarPlacement();
-        if (document.documentElement) document.documentElement.style.setProperty('--toast-bottom', '10px');
+        if (host._ocHtml !== '') host.innerHTML = host._ocHtml = '';
+        if (defer) this.schedulePlacement(); else this.updateRadarPlacement();
         return;
       }
       var h = '<div class="radar-head"><span>' + esc(t('radar_title')) + '</span><b>' + allTargets.length + '</b></div>';
@@ -1752,13 +1806,9 @@
           '<span class="radar-bearing"><span>' + esc(t(target.absoluteKey)) + '</span><b>' + esc(distance) + '</b></span>' +
           '</div>';
       });
-      host.innerHTML = h;
+      if (host._ocHtml !== h) host.innerHTML = host._ocHtml = h;
       host.classList.remove('hidden');
-      this.updateRadarPlacement();
-      if (document.documentElement) {
-        var radarHeight = host.getBoundingClientRect ? host.getBoundingClientRect().height : host.offsetHeight;
-        document.documentElement.style.setProperty('--toast-bottom', noMap ? '10px' : Math.ceil((radarHeight || 0) + 16) + 'px');
-      }
+      if (defer) this.schedulePlacement(); else this.updateRadarPlacement();
     },
 
     alertRadar: function (target) {
@@ -1797,8 +1847,9 @@
         OC.Map.updatePlayer(document.getElementById('mapLayer'));
         if (OC.Route) OC.Route.updatePosition(OC.Overlay.playerPos, OC.Overlay.territoryId);
         App.refreshHighlights();
-        if (App.resolveMyIsland()) App.pollMyIsland(true);
-        else App.locateMyIslandFast();
+        if (App.resolveMyIsland()) {
+          if (!App._lastIslandFetch || Date.now() - App._lastIslandFetch >= 6000) App.pollMyIsland(true);
+        } else App.locateMyIslandFast();
       });
       OC.Overlay.on('playerContext', function () {
         App.scheduleKnownTrackerChecks();
@@ -1855,24 +1906,45 @@
     },
 
     fetchDc: function (throttled) {
+      if (OC.Overlay.connected && !OC.Overlay.inOccult && this.openPanel !== 'dcpots') return;
+      var generation = this._locateGeneration || 0;
       var tn = Date.now();
       if (throttled && this._lastDcFetch && tn - this._lastDcFetch < 3000) return;
       this._lastDcFetch = tn;
       // A 30-minute window keeps slowly reporting current islands discoverable.
-      var territory = Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 1252;
-      OC.Api.fetchDcPots(this.trackerDatacenters(), 1800, territory).then(function (rows) {
+      var territory = Number(OC.Overlay.territoryId);
+      if (!OC.TERRITORIES || !OC.TERRITORIES[territory]) territory = Number(OC.MAP && OC.MAP.territory) || 1252;
+      return OC.Api.fetchDcPots(this.trackerDatacenters(), 1800, territory).then(function (rows) {
+        if (generation !== (App._locateGeneration || 0)) return;
         App._dcRows = rows;
         App._dc = OC.Pots.dcOverview(rows);
-        App._islands = OC.Pots.islandList(rows);  // Identification candidates independent of Pot data.
+        var misses = {};
+        (App._islands || []).forEach(function (item) {
+          if (item.fingerprintMiss) misses[item.rowId] = item.fingerprintMiss;
+        });
+        App._islands = OC.Pots.islandList(rows);
+        App._islands.forEach(function (item) {
+          if (misses[item.rowId]) item.fingerprintMiss = misses[item.rowId];
+        });
         App._dcLoaded = true;
         var boundBefore = App.myIslandRowId;
         var resolved = App.resolveMyIsland();
         if (resolved && !boundBefore) App.queueIslandUpload();
         else App.updatePreviewIsland();
-        App.pollMyIsland();
+        var mine = App.myIslandRowId && rows.find(function (row) {
+          return Number(row.id) === Number(App.myIslandRowId);
+        });
+        if (!mine) App.pollMyIsland();
+        else {
+          App._lastIslandFetch = Date.now();
+          // New bindings apply the matching row in resolveMyIsland.
+          if (boundBefore === App.myIslandRowId) App.applyIslandRecord(mine, App.myIslandId);
+        }
         App.updateChips();
         if (App.openPanel === 'dcpots') App.renderPanel();
-      }).catch(function () { App._dcLoaded = true; });
+      }).catch(function () {
+        if (generation === (App._locateGeneration || 0)) App._dcLoaded = true;
+      });
     },
 
     applyIslandRecord: function (rec, id) {
@@ -1914,10 +1986,11 @@
       var tn = Date.now();
       if (throttled && this._lastIslandFetch && tn - this._lastIslandFetch < 3000) return;
       this._lastIslandFetch = tn;
+      var generation = this._locateGeneration || 0;
       var rowId = this.myIslandRowId;
       var request = rowId ? OC.Api.fetchTrackerRow(rowId) : OC.Api.fetchTracker(id);
       request.then(function (rec) {
-        if (!rec) return;
+        if (!rec || generation !== (App._locateGeneration || 0)) return;
         if ((rowId && App.myIslandRowId !== rowId) || (!rowId && App.myIslandId !== id)) return;
         App.applyIslandRecord(rec, id);
       }).catch(function () {});
@@ -2060,13 +2133,16 @@
       if (OC.Overlay.connected && !OC.Overlay.inOccult) return;
       var now = Date.now();
       var key = dedupKey || msg;
-      // A ten-minute window covers one spawn lifetime without reaching the next cycle.
-      var ttl = /^spawn:/.test(key) ? 600000 : 60000;
+      // _alerted tracks the active lifetime. Share only a short cross-tab lock.
+      var spawn = /^spawn:/.test(key);
+      if (spawn) key += ':' + (this.myIslandRowId || 'zone-' + (OC.Overlay.territoryId || 0));
+      var ttl = spawn ? 10000 : 60000;
       this._alertLast = this._alertLast || {};
       if (this._alertLast[key] && now - this._alertLast[key] < ttl) return;
       // Only the first overlay instance announces a shared alert key.
-      if (!claimAlert(key, ttl, now)) { this._alertLast[key] = now; return; }
+      if (!claimAlert(key, ttl, now, spawn)) { this._alertLast[key] = now; return; }
       this._alertLast[key] = now;
+      OC.UI.toast(kind, msg, '');
       // Serialize simultaneous alerts to prevent overlapping TTS.
       this._alertQueue = this._alertQueue || [];
       this._alertQueue.push({ kind: kind, msg: msg });
@@ -2077,7 +2153,6 @@
       if (this._alertPlaying || !this._alertQueue || !this._alertQueue.length) return;
       var item = this._alertQueue.shift();
       this._alertPlaying = true;
-      OC.UI.toast(item.kind, item.msg, '');
       if (!OC.UI.speak(item.msg)) OC.UI.beep(item.kind);
       setTimeout(function () {
         App._alertPlaying = false;
@@ -2092,8 +2167,7 @@
         App.updateChips();
         App.checkPotPreAlert();
         if (App.openPanel === 'dcpots' || App.openPanel === 'battle') {
-          var expiredPot = OC.UI.tickPanel();
-          if (expiredPot) App.renderPanel();
+          if (OC.UI.tickPanel()) App.renderPanel();
         }
       }, 1000);
     },
@@ -2167,6 +2241,7 @@
       h += '</div></div>';
       h += '<div class="settings-card"><div class="settings-card-title">' + t('settings_alert_output') + '</div>';
       h += rowChk('a-tts', t('alert_tts'), g('useTts'), t('alert_tts_help'));
+      h += '<button type="button" class="hud-action" id="test-alert">' + t('test_alert') + '</button>';
       h += '</div></section>';
 
       h += '<div class="repo-link"><a id="s-repo" href="#">github.com/zhui-zi/OccultOverlay</a></div>';
@@ -2175,6 +2250,12 @@
       h += '</div>';
       pop.innerHTML = h;
 
+      var testAlert = pop.querySelector('#test-alert');
+      if (testAlert) testAlert.addEventListener('click', function () {
+        var msg = t('test_alert');
+        OC.UI.toast('ce', msg, '');
+        if (!OC.UI.speak(msg)) OC.UI.beep('ce');
+      });
       var op = pop.querySelector('#s-op');
       op.addEventListener('input', function () {
         OC.Settings.set('opacity', Number(op.value));
@@ -2256,7 +2337,22 @@
 
   // Origin-shared localStorage keys suppress duplicate alerts across overlays and tabs.
   var ALERT_LS = 'occultOverlay.alerts';
-  function claimAlert(key, ttl, now) {
+  function releaseSpawnClaims(claims) {
+    if (!claims) return;
+    try {
+      var map = JSON.parse(localStorage.getItem(ALERT_LS) || '{}');
+      var changed = false;
+      Object.keys(claims).forEach(function (key) {
+        // A newer claim may belong to another tab.
+        if (map[key] !== claims[key]) return;
+        delete map[key];
+        changed = true;
+      });
+      if (changed) localStorage.setItem(ALERT_LS, JSON.stringify(map));
+    } catch (e) { /* Storage may be disabled. */ }
+  }
+
+  function claimAlert(key, ttl, now, spawn) {
     try {
       var map = JSON.parse(localStorage.getItem(ALERT_LS) || '{}');
       if (map[key] && now - map[key] < ttl) return false; // Already announced by another instance.
@@ -2264,6 +2360,10 @@
       // Prune expired keys to bound storage growth.
       Object.keys(map).forEach(function (k) { if (now - map[k] > 1800000) delete map[k]; });
       localStorage.setItem(ALERT_LS, JSON.stringify(map));
+      if (spawn) {
+        App._claimedAlerts = App._claimedAlerts || {};
+        App._claimedAlerts[key] = now;
+      }
       return true;
     } catch (e) { return true; } // Storage failure must not suppress alerts.
   }
@@ -2356,7 +2456,7 @@
   }
   function textSettingRow(id, label, help, value, disabled) {
     return '<label class="text-setting" for="' + id + '"><span class="setting-name">' + label + '</span>' +
-      '<span class="setting-help">' + help + '</span><input id="' + id + '" type="text" inputmode="numeric" value="' + esc(value) + '"' + (disabled ? ' disabled' : '') + '></label>';
+      '<span class="setting-help">' + help + '</span><input id="' + id + '" type="text" inputmode="text" value="' + esc(value) + '"' + (disabled ? ' disabled' : '') + '></label>';
   }
   function choiceButtons(items, selected, attribute) {
     return items.map(function (item) {

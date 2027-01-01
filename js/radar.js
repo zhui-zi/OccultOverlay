@@ -51,12 +51,12 @@
     return Number(text) || 0;
   }
 
-  function actorKey(value) {
+  function actorKey(value, encodedHex) {
     if (value == null || value === '') return '';
     if (typeof value === 'number') return Math.floor(value).toString(16).toUpperCase();
     var text = String(value).trim().replace(/^0x/i, '');
     if (!text) return '';
-    if (/[a-f]/i.test(text) || (/^[14][0-9]{7}$/.test(text))) {
+    if (encodedHex || /[a-f]/i.test(text) || /^0x/i.test(value)) {
       return (parseInt(text, 16) || 0).toString(16).toUpperCase();
     }
     var decimal = Number(text);
@@ -101,11 +101,13 @@
     var dx = target.x - Number(player.x);
     var dz = target.z - Number(player.z);
     if (!isFinite(dx) || !isFinite(dz)) return;
+    var oldDistance = target.distance, oldBearing = target.bearing;
     var absoluteAngle = Math.atan2(dx, -dz);
     target.distance = Math.sqrt(dx * dx + dz * dz);
     target.distanceRounded = Math.round(target.distance / 10) * 10;
     target.bearing = bearingForDelta(dx, dz);
     target.absoluteKey = target.bearing == null ? 'unknown' : ABSOLUTE_KEYS[directionIndex(absoluteAngle)];
+    return oldDistance !== target.distance || oldBearing !== target.bearing;
   }
 
   function emitChange() {
@@ -152,7 +154,7 @@
   }
 
   function addOrUpdate(combatant, fallback) {
-    var id = actorKey(combatant && combatant.ID != null ? combatant.ID : fallback && fallback.actorId);
+    var id = actorKey(combatant && combatant.ID != null ? combatant.ID : fallback && fallback.actorId, !combatant || combatant.ID == null);
     if (!id) return null;
     if (Number(suppressed[id] || 0) > Date.now()) {
       delete pending[id];
@@ -182,6 +184,8 @@
     }
     targets[id] = target;
     mapTargets[id] = target;
+    var changed = fresh || target.missingScans || target.kind !== kind || target.bnpcId !== bnpc ||
+      target.x !== pos.x || target.y !== pos.y || target.z !== pos.z;
     target.kind = kind;
     target.bnpcId = bnpc;
     target.x = pos.x;
@@ -189,9 +193,9 @@
     target.z = pos.z;
     target.lastSeen = Date.now();
     target.missingScans = 0;
-    if (source && source.playerPos) updateMetrics(target, source.playerPos);
+    if (updateMetrics(target, source && source.playerPos)) changed = true;
     delete pending[id];
-    return { target: target, fresh: fresh };
+    return { target: target, fresh: fresh, changed: changed };
   }
 
   function findField(line, name) {
@@ -204,7 +208,7 @@
 
   function requestEntity(actorId, kind, bnpc) {
     if (!source || !source.callHandler) return;
-    var key = actorKey(actorId);
+    var key = actorKey(actorId, true);
     var numericId = parseInt(String(actorId).replace(/^0x/i, ''), 16);
     if (!key || !numericId) return;
     pending[key] = { actorId: actorId, kind: kind, bnpcId: bnpc };
@@ -223,7 +227,7 @@
   function handleEntityEvent(line) {
     var event = String(line[2] || '').toLowerCase();
     var actorId = line[3];
-    var key = actorKey(actorId);
+    var key = actorKey(actorId, true);
     if (event === 'remove') {
       if (!key || (!targets[key] && !pending[key])) return false;
       var changed = !!targets[key];
@@ -243,7 +247,7 @@
 
   function samePlayer(line) {
     if (!source) return false;
-    var idMatches = source.playerId != null && actorKey(line[2]) === actorKey(source.playerId);
+    var idMatches = source.playerId != null && actorKey(line[2], true) === actorKey(source.playerId, typeof source.playerId === 'string' && source.playerId.length === 8);
     var nameMatches = source.playerName && line[3] === source.playerName;
     return !!(idMatches || nameMatches);
   }
@@ -256,8 +260,9 @@
 
   function isSelfAcquisition(line, rawLine) {
     var text = String(rawLine || line.join(':')).replace(/\|/g, ':');
-    if (!/083E::.*获得了/.test(text)) return false;
+    if (/083E::\s*You obtain\b/i.test(text) || /083E::[^:]*を手に入れた/.test(text)) return true;
     var match = /083E::([^:]*?)获得了/.exec(text);
+    if (!match) return false;
     var name = match ? String(match[1] || '').trim() : '';
     return !name || !source || !source.playerName || name === source.playerName;
   }
@@ -307,22 +312,26 @@
       var seen = {};
       var changed = false;
       (combatants || []).forEach(function (combatant) {
-        var fallback = pending[actorKey(combatant && combatant.ID)];
+        var fallback = pending[actorKey(combatant && combatant.ID, false)];
         var result = addOrUpdate(combatant, fallback);
         if (!result) return;
         seen[result.target.id] = true;
+        if (result.changed) changed = true;
         if (result.fresh) found.push(result.target);
       });
       if (completeSnapshot) {
         Object.keys(targets).forEach(function (key) {
           if (seen[key]) return;
           targets[key].missingScans = Number(targets[key].missingScans || 0) + 1;
-          if (targets[key].missingScans < 2) return;
+          if (targets[key].missingScans < 2) {
+            if (updateMetrics(targets[key], source && source.playerPos)) changed = true;
+            return;
+          }
           delete targets[key];
           changed = true;
         });
       }
-      if (found.length || Object.keys(targets).length || changed) emitChange();
+      if (changed) emitChange();
       found.forEach(emitAlert);
       return found.length > 0;
     },
@@ -331,8 +340,11 @@
       if (!enabled || !inOccult()) return;
       var list = Object.keys(targets);
       if (!list.length) return;
-      list.forEach(function (key) { updateMetrics(targets[key], player); });
-      emitChange();
+      var changed = false;
+      list.forEach(function (key) {
+        if (updateMetrics(targets[key], player)) changed = true;
+      });
+      if (changed) emitChange();
     },
 
     handleLog: function (type, line, rawLine) {
@@ -340,7 +352,7 @@
       line = line || [];
       if (Number(type) === 105) return handleEntityEvent(line);
       if (Number(type) === 15 && isCarrotUse(line, rawLine)) return this.removeNearest('carrot', 30);
-      if (Number(type) === 0 && isSelfAcquisition(line, rawLine)) return this.removeNearest('coffer', 30);
+      if (Number(type) === 0 && isSelfAcquisition(line, rawLine)) return this.removeNearest('coffer', 12);
       return false;
     },
 
@@ -352,6 +364,8 @@
         var target = mapTargets[key];
         var isCoffer = target.kind !== 'carrot';
         if ((group === 'carrot' && isCoffer) || (group === 'coffer' && !isCoffer)) return;
+        if (isCoffer && player.y != null && target.y != null && isFinite(player.y) &&
+            isFinite(target.y) && Math.abs(player.y - target.y) > 10) return;
         updateMetrics(target, player);
         if (target.distance <= maxDistance && (!best || target.distance < best.distance)) best = target;
       });

@@ -423,6 +423,12 @@ for (const file of ['js/history.js', 'js/main.js']) {
       datacenter: record.datacenter,
     });
   };
+  sandbox.OC.App.queueIslandUpload();
+  clearTimeout(sandbox.OC.App._uploadTimer);
+  assert.equal(await sandbox.OC.App.flushIslandUpload(), true);
+  assert.equal(legacyPatchRecord.record.datacenter, 103);
+  assert.equal(legacyPatchRecord.record.last_fate, legacyFp103);
+  assert.notEqual(legacyPatchRecord.record.last_fate, sandbox.OC.App.instanceEvidence().fingerprint);
   sandbox.OC.App._pendingTrackerContext = sandbox.OC.App.trackerContext(2074, 123456);
   assert.equal(await sandbox.OC.App.flushIslandUpload(), true);
   assert.equal(legacyPatchRecord.rowId, 88);

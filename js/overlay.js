@@ -383,45 +383,6 @@
     // FateDirector 258 and CEDirector 259 are immediate, island-wide ACT memory reads.
     if (type === 258) { handleFateDirector(line); return; }
     if (type === 259) { handleCeDirector(line); return; }
-
-    // System/combat name matching is notification-only fallback; director state,
-    // data-panel controls, and the shared tracker remain authoritative.
-    if (type === 0 || type === 257 /* 0x101 */ || type === 561) {
-      var text = line[line.length - 1] || '';
-      detectFromText(text);
-    }
-  }
-
-  var _matchIndex = null;
-  function buildMatchIndex() {
-    _matchIndex = [];
-    function add(kind, id, nameObj) {
-      ['zh', 'en', 'ja'].forEach(function (lang) {
-        var n = nameObj[lang];
-        if (!n) return;
-        // Prefer the bracketed monster name; otherwise use the full match.
-        var core = (/[「『](.+?)[」』]/.exec(n) || [null, n])[1];
-        if (core && core.length >= 2) _matchIndex.push({ kind: kind, id: id, needle: core });
-      });
-    }
-    Object.keys(OC.CES).forEach(function (k) { add('ce', Number(k), OC.CES[k].name); });
-    Object.keys(OC.FATES).forEach(function (k) { add('fate', Number(k), OC.FATES[k].name); });
-    Object.keys(OC.POTS).forEach(function (k) { add('pot', Number(k), OC.POTS[k].name); });
-  }
-
-  function detectFromText(text) {
-    if (!text) return;
-    if (!_matchIndex) buildMatchIndex();
-    for (var i = 0; i < _matchIndex.length; i++) {
-      var m = _matchIndex[i];
-      if (text.indexOf(m.needle) >= 0) {
-        Overlay.emit(m.kind === 'ce' ? 'ce' : 'fate', {
-          encounterId: m.id, fateId: m.id, status: 'spawned',
-          name: m.kind === 'ce' ? OC.CES[m.id].name : (OC.POTS[m.id] || OC.FATES[m.id]).name
-        });
-        return; // One notification candidate per line.
-      }
-    }
   }
 
   // In-memory FATE/CE state from director lines 258/259.
@@ -541,6 +502,7 @@
       if (k >= 1 && k <= 15) return 48 + k;
       return 0;
     }
+    if (Number(territoryId) !== 1252) return 0;
     return k === 0 ? 48 : (k >= 1 && k <= 15) ? 32 + k : 0;
   }
   OC.ceKeyToId = ceKeyToId;
@@ -567,40 +529,6 @@
       cePopTime: popTime,
       source: 'CEDirector'
     });
-  }
-
-  var _bossIndex = null;
-  function bossTokens(nameObj) {
-    if (!nameObj) return [];
-    var tk = [];
-    if (nameObj.zh) { var z = nameObj.zh, i = z.lastIndexOf('—'); tk.push(i >= 0 ? z.slice(i + 1) : z); }
-    if (nameObj.ja) { var m = /[「『](.+?)[」』]/.exec(nameObj.ja); tk.push(m ? m[1] : nameObj.ja); }
-    if (nameObj.en) tk.push(nameObj.en);
-    return tk.filter(function (x) { return x && x.length >= 2; });
-  }
-  function buildBossIndex() {
-    _bossIndex = [];
-    function add(id, nameObj) { bossTokens(nameObj).forEach(function (t) { _bossIndex.push({ id: id, t: t }); }); }
-    Object.keys(OC.CES).forEach(function (k) { add(Number(k), OC.CES[k].name); });
-    Object.keys(OC.FATES).forEach(function (k) { add(Number(k), OC.FATES[k].name); });
-  }
-  function scanBosses(combatants) {
-    if (!_bossIndex) buildBossIndex();
-    var found = {};
-    Overlay.bossPos = Overlay.bossPos || {};
-    (combatants || []).forEach(function (c) {
-      var name = c && c.Name; if (!name || name.length < 2) return;
-      if (c.type != null && c.type !== 2) return;
-      for (var i = 0; i < _bossIndex.length; i++) {
-        var b = _bossIndex[i];
-        if (name === b.t || name.indexOf(b.t) >= 0) {
-          found[b.id] = 1;
-          if (c.PosX != null) Overlay.bossPos[b.id] = [c.PosX, c.PosY];
-          break;
-        }
-      }
-    });
-    return Object.keys(found).map(Number);
   }
 
   Overlay.openUrl = function (url) {

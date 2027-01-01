@@ -307,6 +307,8 @@
     if (!fateIds.length) return false;
     now = number(now, Math.floor(Date.now() / 1000));
     lookbackSec = Math.max(0, number(lookbackSec, 3600));
+    var missKey = [dc, target, fateIds.join(','), Math.floor(now / 60), lookbackSec].join(':');
+    if (item.fingerprintMiss === missKey) return false;
     for (var i = 0; i < fateIds.length; i++) {
       for (var epoch = now + 15; epoch >= now - lookbackSec; epoch--) {
         if (contextFingerprint(dc, fateIds[i], epoch) !== target) continue;
@@ -316,6 +318,7 @@
         return true;
       }
     }
+    item.fingerprintMiss = missKey;
     return false;
   }
 

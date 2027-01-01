@@ -337,6 +337,8 @@ assert.equal(globalPlayer.sandbox.OC.Overlay.playerDc, 2, 'Bahamut must resolve 
 assert.equal(player.sandbox.OC.ceKeyToId(0, 1252), 48);
 assert.equal(player.sandbox.OC.ceKeyToId(1, 1346), 49);
 assert.equal(player.sandbox.OC.ceKeyToId(0, 1346), 64);
+assert.equal(player.sandbox.OC.ceKeyToId(1, 920), 0);
+assert.equal(player.sandbox.OC.ceKeyToId(1, null), 0);
 assert.equal(player.sandbox.OC.ceKeyToId(16, 1346), 0);
 
 const cePhase = loadOverlay('');

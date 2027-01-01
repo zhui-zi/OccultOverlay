@@ -112,9 +112,29 @@ transitionCases.forEach(({ from, to, aetheryte }) => {
   assert.equal(view.transition.nextRouteNumber, to);
   assert.equal(view.target, null);
   assert.equal(Route.mapView().active, false);
+  const [x, y, z] = routes[1346].points[to - 1];
+  assert.equal(Route.updatePosition({ x, y: y < -70 ? 0 : -100, z }, 1346), false);
+  assert.equal(Route.updatePosition({ x: x + 46, y, z }, 1346), false);
+  assert.equal(Route.updatePosition({ x: x + 45, y: null, z }, 1346), true);
+  Route.restartNearest(1346, position);
   Route.next();
+  assert.equal(Route.updatePosition({ x: x + 44, y, z }, 1346), true);
   assert.equal(Route.view(position).target.routeNumber, to);
 });
+
+{
+  const { Route: patrol, TREASURE_ROUTES } = loadRoute().OC;
+  const [x, y, z] = TREASURE_ROUTES[1346].points[5];
+  const next = TREASURE_ROUTES[1346].points[6];
+  next[1] = -90;
+  next[3] = 1244;
+  patrol.open(1346, { x, y, z });
+  patrol.next();
+  const target = { x: next[0], z: next[2] };
+  assert.equal(patrol.updatePosition(target, 1346), false);
+  assert.equal(patrol.updatePosition({ ...target, y: -69 }, 1346), false);
+  assert.equal(patrol.updatePosition({ ...target, y: -90 }, 1346), true);
+}
 
 const north62 = routes[1346].points[61];
 position = { x: north62[0], y: north62[1], z: north62[2] };

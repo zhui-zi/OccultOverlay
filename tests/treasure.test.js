@@ -285,4 +285,38 @@ function startSession(context, id = 2072) {
   assert.equal(view.target.dangerous, true, 'South Horn south-pot north sector must be marked dangerous');
 }
 
+
+for (const [hint, reroll] of [
+  ['Far to the northeast!', 'Give me another elixir and I will find treasure again!'],
+  ['北東の方向にある！', 'もう一度お宝を探そう！'],
+]) {
+  const { overlay, Treasure } = loadTreasure();
+  const time = logLine('', '')[1];
+  overlay.emit('memActive', 2072, false, { eventType: 'remove', observedAt: Date.parse(time) / 1000 });
+  const add = ['26', time, '5FB', '', '', '', '', '1003F2CB'];
+  overlay.emit('log', 26, add);
+  assert.equal(Treasure.view().active, false);
+  add[7] = overlay.playerId;
+  overlay.emit('log', 26, add);
+  assert.equal(Treasure.view().active, true);
+  overlay.emit('log', 0, logLine('0839', hint));
+  assert.equal(Treasure.view().lastDirectionKey, 'northeast');
+  overlay.emit('log', 0, logLine('0039', reroll));
+  assert.equal(Treasure.view().mode, 'reroll');
+}
+{
+  const context = loadTreasure();
+  startSession(context);
+  const { Treasure, overlay } = context;
+  const before = Treasure.view().candidates;
+  assert.ok(before.length);
+  for (const message of ['You have entered South Horn.', 'North Horn', '蜃景幻界クレセントアイル 北征編', '南征編']) {
+    assert.equal(Treasure.parseDirection(message), '');
+    overlay.emit('log', 0, logLine('0839', message));
+    assert.deepEqual(Treasure.view().candidates, before);
+    assert.equal(Treasure.view().lastDirection, '');
+  }
+  assert.equal(Treasure.parseDirection('Toward the south-west'), '西南');
+  assert.equal(Treasure.parseDirection('直接北西の方角'), '西北');
+}
 console.log('treasure tests passed');

@@ -117,6 +117,27 @@ assert.deepEqual(
 );
 
 Radar.reset();
+Radar.reset();
+let changes = 0;
+Radar.onChange(() => changes++);
+source.playerPos = { x: 0, y: 0, z: 0 };
+source.emit('combatants', [
+  { ID: 0x20012345, BNpcID: 1789, PosX: 13, PosY: 0, PosZ: 0 },
+  { ID: 0x20012346, BNpcID: 1789, PosX: 2, PosY: 0, PosZ: 11 },
+]);
+source.emit('position', source.playerPos);
+assert.equal(changes, 1);
+source.emit('log', 0, ['0'], '00:083E::Keita获得了“战利品”');
+assert.equal(Radar.mapTargets().length, 2);
+source.emit('log', 105, ['105', '', 'Remove', '20012345']);
+assert.equal(Radar.targets().length, 1);
+source.playerPos.x = 10;
+source.emit('log', 0, ['0'], '00:083E::You obtain loot.');
+assert.equal(Radar.mapTargets().length, 1);
+source.playerPos.y = 11;
+source.emit('log', 0, ['0'], '00:083E::アイテムを手に入れた。');
+assert.equal(Radar.mapTargets().length, 0);
+Radar.reset();
 source.playerPos = { x: 0, y: 0, z: 0, h: 0 };
 source.emit('combatants', [
   { ID: 0x40000010, BNpcID: 1789, PosX: 5, PosY: 0, PosZ: 0 },

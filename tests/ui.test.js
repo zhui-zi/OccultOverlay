@@ -177,6 +177,7 @@ sandbox.OC.UI.renderDcPots(overviewHost, [{
 assert.doesNotMatch(overviewHost.innerHTML, /class="dc-row/, 'an expired ETA must disappear immediately');
 assert.doesNotMatch(overviewHost.innerHTML, /pot_soon/, 'an expired ETA must not be shown as soon');
 
+sandbox.OC.App = { myIslandRowId: '1030' };
 sandbox.OC.UI.renderDcPots(overviewHost, [
   {
     id: 'cn-canonical',
@@ -198,12 +199,16 @@ sandbox.OC.UI.renderDcPots(overviewHost, [
     etaSec: 900,
     anchorEpoch: current - 900,
     side: 'south',
-    ago: 12,
+    ago: NaN,
   },
 ], false);
 assert.equal((overviewHost.innerHTML.match(/<span class="dc-name">国服<\/span>/g) || []).length, 2,
   'all CN rows must display the unified CN label instead of retired sub-DC names');
 assert.match(overviewHost.innerHTML, /data-row-id="1010"/);
+assert.doesNotMatch(overviewHost.innerHTML, /NaNm/);
+assert.match(overviewHost.innerHTML, /dc-row here/);
+assert.match(overviewHost.innerHTML, /dc-here/);
+assert.match(overviewHost.innerHTML, /#1030/);
 assert.match(overviewHost.innerHTML, /data-row-id="1030"/);
 
 const guideClasses = new Set(['hidden']);
@@ -222,7 +227,7 @@ sandbox.OC.UI.renderTreasureGuide(guideHost, {
   status: 'guiding',
   candidateCount: 3,
   safeCount: 0,
-  lastDirection: '正东',
+  lastDirectionKey: 'east', lastDirection: '正东',
   target: { bearing: 73.2, directionKey: 'east', distance: 42.4, dangerous: true },
 });
 assert.equal(guideClasses.has('hidden'), false);
@@ -230,6 +235,7 @@ assert.equal(guideClasses.has('danger'), true);
 assert.match(guideHost.innerHTML, /Reroll coffer/);
 assert.match(guideHost.innerHTML, /data-treasure-close/);
 assert.match(guideHost.innerHTML, /aria-label="Close"/);
+assert.doesNotMatch(guideHost.innerHTML, /正东/);
 assert.match(guideHost.innerHTML, />East</);
 assert.match(guideHost.innerHTML, /transform:rotate\(73\.2deg\)/, 'the arrow must use the exact live bearing');
 assert.match(guideHost.innerHTML, />↑<\/span>/);
@@ -323,4 +329,27 @@ sandbox.OC.UI.renderRouteGuide(routeHost, { active: false });
 assert.equal(routeClasses.has('hidden'), true, 'closing patrol guidance must hide only its guide window');
 assert.equal(routeHost.innerHTML, '');
 
+const battle = { territory: 1346, lastUpdate: current, ce: [
+  { fate_id: 49, spawn_time: current, death_time: -1, last_seen: current },
+  { fate_id: 64, last_seen: current - 60, death_time: current - 60 },
+], fate: [], pot: [] };
+sandbox.OC.State = { expandedMonsters: { 49: true }, battleFilter: 'all' };
+sandbox.OC.MAP.encounters = { 49: [100, 200] };
+sandbox.OC.UI.renderBattlePanel(host, battle, 'north');
+assert.match(host.innerHTML, /src="assets\/trigger-monsters\/49.png"/);
+assert.match(host.innerHTML, /tower-stat" data-tk="last"/);
+assert.match(host.innerHTML, /data-ping="49"/);
+sandbox.OC.State.battleFilter = 'active';
+sandbox.OC.UI.renderBattlePanel(host, battle, 'north');
+assert.equal((host.innerHTML.match(/class="p-row /g) || []).length, 1);
+sandbox.OC.State.battleFilter = 'ready';
+sandbox.OC.UI.renderBattlePanel(host, battle, 'north');
+assert.equal((host.innerHTML.match(/class="p-row /g) || []).length, 14);
+battle.ce.push({ fate_id: 50, last_seen: current - 10, death_time: current - 10 });
+sandbox.OC.UI.renderBattlePanel(host, battle, 'north');
+assert.equal(sandbox.OC.UI.nextCooldown, current + 1790, 'hidden cooldowns must still schedule count updates');
+for (const [lang, label] of [['zh', '（绿）'], ['ja', '(緑)'], ['en', '(Ma)']]) {
+  currentLang = lang;
+  assert.ok(sandbox.OC.UI.rewardSuffix([47746]).includes(label));
+}
 console.log('ui tests passed');

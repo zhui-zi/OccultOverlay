@@ -45,7 +45,7 @@
     var dx = Number(to.x) - Number(from.x);
     var dz = Number(to.z) - Number(from.z);
     var total = dx * dx + dz * dz;
-    if (isFinite(Number(from.y)) && isFinite(Number(to.y))) {
+    if (from.y != null && to.y != null && isFinite(from.y) && isFinite(to.y)) {
       var dy = Number(to.y) - Number(from.y);
       total += dy * dy;
     }
@@ -246,7 +246,14 @@
         reset(territory, position);
         return true;
       }
-      if (state.transition) return false;
+      if (state.transition) {
+        var next = state.order[state.index + 1];
+        if (!next) return false;
+        var underground = position.y != null && isFinite(position.y) && position.y < -70;
+        if (underground !== (next.mapId === 1244)) return false;
+        // Allow coordinate rounding at the exact 45-yalm boundary.
+        return distanceSquared(position, next) <= 45 * 45 + 1e-9 && advance();
+      }
 
       var target = currentPoint();
       if (!target) return false;

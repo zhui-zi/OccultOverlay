@@ -354,9 +354,13 @@ assert.ok(treasureGuideRule, 'treasure guide style must exist');
 assert.match(treasureGuideRule[1], /width:\s*100%/, 'all guidance windows must share the stack width');
 assert.match(treasureGuideRule[1], /background:\s*rgba\(14,\s*20,\s*30,\s*var\(--app-opacity\)\)/,
   'treasure guidance must follow the live opacity setting');
+const scaledLeft = /left:\s*calc\(8px \/ var\(--ui-scale, 1\)\)/;
+assert.match(styles.match(/\.chips\s*\{([^}]*)\}/)[1], scaledLeft);
+assert.match(styles, /\.battle-filters\s*\{[^}]*top: -10px;[^}]*margin: -10px 0 6px/);
+assert.match(styles, /@media \(max-height: 800px\)\s*\{\s*\.battle-filters\s*\{[^}]*top: -8px/);
 const guideStackRule = styles.match(/\.guide-stack\s*\{([^}]*)\}/);
 assert.ok(guideStackRule, 'shared guidance stack style must exist');
-assert.match(guideStackRule[1], /left:\s*8px/, 'guidance windows must stay against the left edge');
+assert.match(guideStackRule[1], scaledLeft, 'guidance windows must stay against the left edge');
 assert.match(guideStackRule[1], /width:\s*min\(248px/, 'guidance windows must match the fixed radar width');
 assert.match(guideStackRule[1], /flex-direction:\s*column/, 'simultaneous guidance windows must stack vertically');
 assert.match(styles, /\.route-guide\s*\{[^}]*--guide-color:\s*#70e7d2/,
@@ -374,7 +378,7 @@ assert.match(styles, /\.route-transition-step\s*\{[^}]*grid-template-columns:\s*
   'patrol transitions must keep numbered instructions inside the guide width');
 const radarPanelRule = styles.match(/\.radar-panel\s*\{([^}]*)\}/);
 assert.ok(radarPanelRule, 'radar panel style must exist');
-assert.match(radarPanelRule[1], /left:\s*8px/, 'radar guidance must stay against the left edge');
+assert.match(radarPanelRule[1], scaledLeft, 'radar guidance must stay against the left edge');
 assert.match(radarPanelRule[1], /width:\s*min\(248px/, 'the fixed radar must be 20% narrower');
 assert.match(radarPanelRule[1], /background:\s*rgba\(14,\s*20,\s*30,\s*var\(--app-opacity\)\)/,
   'radar guidance must follow the live opacity setting');
@@ -388,7 +392,7 @@ assert.doesNotMatch(styles, /\.toast-radar\s*\{[^}]*border-left/,
   'radar alert popups must not use a left accent stripe');
 const toastsRule = styles.match(/(?:^|\n)#toasts\s*\{([^}]*)\}/);
 assert.ok(toastsRule, 'toast container style must exist');
-assert.match(toastsRule[1], /left:\s*8px/, 'popup notifications must stay against the left edge');
+assert.match(toastsRule[1], scaledLeft, 'popup notifications must stay against the left edge');
 assert.match(toastsRule[1], /align-items:\s*flex-start/, 'stacked notifications must share a left edge');
 assert.doesNotMatch(toastsRule[1], /translateX/, 'left-aligned notifications must not retain centering transform');
 const mapLayerRule = styles.match(/\.map-layer\s*\{([^}]*)\}/);
@@ -396,6 +400,9 @@ assert.ok(mapLayerRule, 'map layer style must exist');
 assert.match(mapLayerRule[1], /right:\s*56px/, 'the map must stop before the right-side control rail');
 const railRule = styles.match(/\.rail\s*\{([^}]*)\}/);
 assert.ok(railRule, 'right-side control rail style must exist');
+for (const edge of ['top', 'right', 'bottom']) {
+  assert.ok(railRule[1].includes(edge + ': calc(8px / var(--ui-scale, 1))'));
+}
 assert.match(railRule[1], /background:\s*rgba\(0,\s*0,\s*0,\s*0\.01\)/,
   'the control rail must keep a nonzero alpha hit target for locked Browsingway overlays');
 assert.match(styles, /\.rbtn-icon\s*\{[^}]*width:\s*30px[^}]*height:\s*30px/, 'rail icons must fit inside the circular controls');
@@ -413,13 +420,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=151/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=151/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=151/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=151') < index.indexOf('js/treasure.js?v=151'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=151') < index.indexOf('js/route.js?v=151'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=151') < index.indexOf('js/map.js?v=151'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=151') < index.indexOf('js/map.js?v=151'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=152/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=152/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=152/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=152') < index.indexOf('js/treasure.js?v=152'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=152') < index.indexOf('js/route.js?v=152'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=152') < index.indexOf('js/map.js?v=152'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=152') < index.indexOf('js/map.js?v=152'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
@@ -446,14 +453,9 @@ assert.match(mainSource, /data-treasure-close[\s\S]+?OC\.Treasure\.dismiss/, 'th
 assert.match(mainSource, /data-route-close[\s\S]+?OC\.Route\.pause/, 'the patrol close button must pause only its guide');
 assert.match(mainSource, /id="guide-stack"[\s\S]+?id="treasure-guide"[\s\S]+?id="route-dock"[\s\S]+?id="route-guide"/,
   'Magic Pot guidance must float while patrol guidance uses a separate bottom dock');
-assert.match(mainSource, /includeLeft\(document\.getElementById\('guide-stack'\)\)/,
-  'Magic Pot guidance must reserve a left-side map safe area');
-assert.match(mainSource, /bottomMapSize\s*>\s*sideMapSize/,
-  'the radar must choose the dock that preserves the larger map');
-assert.match(mainSource, /includeRight\(document\.getElementById\('popover'\)\)/,
-  'open detail panels must reserve a right-side map safe area');
-assert.match(mainSource, /renderedMapSize[\s\S]+?routeDock\.style\.top/,
-  'patrol guidance must follow the rendered map bottom without resizing the map');
+assert.doesNotMatch(index, /js\/ce\.js|\?v=151/);
+assert.match(styles, /prefers-reduced-motion: reduce/);
+assert.match(styles, /color-chk:has\(input:focus-visible\)/);
 assert.match(mainSource, /class="rbtn-icon"[^>]+esc\(l\.icon\)/, 'rail controls must render local icon images');
 assert.doesNotMatch(mainSource, /OC\.iconUrl\(l\.icon\)/, 'rail controls must not depend on a remote icon service');
 assert.match(mainSource, /l\.key === 'reroll'[^\n]+OC\.i18n\.t\('layer_short_reroll'\)/,
@@ -507,7 +509,7 @@ const statusChips = {
 };
 let guideStackHidden = true;
 let guideStackHeight = 0;
-const guideStackHost = {
+const guideStackHost = { style: {},
   offsetTop: 52,
   get offsetHeight() { return guideStackHeight; },
   classList: { contains(name) { return name === 'hidden' && guideStackHidden; } },
@@ -533,7 +535,7 @@ const mapHost = {
 };
 let appWidth = 1280;
 let popoverHidden = true;
-const popoverHost = {
+const popoverHost = { style: {},
   classList: { contains(name) { return name === 'hidden' && popoverHidden; } },
   getBoundingClientRect() { return { top: 52, bottom: 712, left: appWidth - 348, right: appWidth - 8, width: 340, height: 660 }; },
 };
@@ -619,15 +621,52 @@ routeDockHeight = 208;
 sandbox.OC.App.updateRadarPlacement();
 assert.equal(mapHost.style.top, '46px', 'the patrol dock must not move the top edge of the map');
 assert.equal(mapHost.style.bottom, '0px', 'the patrol guide must not resize the map');
-assert.equal(routeDockHost.style.top, '728px', 'the patrol guide must begin below the rendered safe-area map');
+assert.equal(routeDockHost.style.top, '262px', 'landscape patrol must stack below treasure');
+assert.equal(guideStackHost.style.top, '46px');
+assert.ok(parseFloat(routeDockHost.style.top) + routeDockHeight < 720 - 96);
 guideStackHidden = true;
 sandbox.OC.Radar.targets = () => [];
 sandbox.OC.App.updateRadar();
 popoverHidden = false;
 sandbox.OC.App.updateMapPlacement();
-assert.equal(mapHost.style.left, '0px');
+assert.equal(mapHost.style.left, '264px', 'patrol alone reserves a left column');
 assert.equal(mapHost.style.right, '356px', 'an open detail panel must reserve map space on the right');
+appWidth = 560;
+sandbox.OC.App.updateMapPlacement();
+assert.equal(mapHost.style.right, '56px', 'float popover above a narrow map');
+assert.equal(routeDockHost.style.top, '46px');
 popoverHidden = true;
+appWidth = 480;
+sandbox.OC.App.updateMapPlacement();
+assert.equal(routeDockHost.style.top, '478px', 'portrait patrol can fit below the map');
+assert.equal(mapHost.style.left, '0px');
+appWidth = 1280;
+routeDockHidden = true;
+sandbox.document.querySelector = () => ({ getBoundingClientRect: () => ({ left: 1170, width: 94 }) });
+let toastBottom;
+sandbox.document.documentElement = { style: { setProperty(key, value) { toastBottom = value; } } };
+sandbox.OC.App._uiScale = 2;
+sandbox.OC.Radar.targets = () => [radarTarget];
+sandbox.OC.App.updateRadar();
+assert.equal(mapHost.style.right, '118px');
+assert.equal(toastBottom, '48px');
+assert.equal(guideStackHost.style.top, '23px');
+assert.equal(popoverHost.style.top, '23px');
+assert.equal(popoverHost.style.right, '61px');
+sandbox.OC.App._uiScale = 1;
+delete sandbox.document.querySelector;
+delete sandbox.document.documentElement;
+appWidth = 420;
+guideStackHidden = false;
+routeDockHidden = false;
+popoverHidden = false;
+sandbox.OC.App.updateMapPlacement();
+assert.ok(parseFloat(guideStackHost.style.top) >= 46 + parseFloat(popoverHost.style.maxHeight));
+assert.ok(parseFloat(routeDockHost.style.top) >= parseFloat(guideStackHost.style.top) + parseFloat(guideStackHost.style.maxHeight));
+assert.ok(mapHost.getBoundingClientRect().width > 220);
+assert.ok(mapHost.getBoundingClientRect().height > 0);
+appWidth = 1280;
+guideStackHidden = routeDockHidden = popoverHidden = true;
 noMap = true;
 sandbox.OC.Radar.targets = () => [];
 sandbox.OC.App.updateRadar();
@@ -1254,6 +1293,7 @@ potAlertSeconds = [180];
 
 const potAlertGroup = { classList: { toggle(name, enabled) { this[name] = enabled; } } };
 const settingsControls = {
+  '#test-alert': { addEventListener(type, handler) { this[type] = handler; } },
   '#s-op': { value: '0.9', addEventListener() {} },
   '#s-scale': { value: '1', addEventListener() {} },
   '#a-pot': {
@@ -1300,6 +1340,14 @@ const settingsPop = {
 };
 sandbox.OC.Overlay.territoryId = 1346;
 sandbox.OC.App.renderSettings(settingsPop);
+assert.match(settingsPop.innerHTML, /id="test-alert"/);
+const testOutputs = [];
+sandbox.OC.UI.toast = (kind, message) => testOutputs.push(message);
+sandbox.OC.UI.speak = () => false;
+sandbox.OC.UI.beep = kind => testOutputs.push(kind);
+settingsControls['#test-alert'].click();
+assert.deepEqual(testOutputs, ['test_alert', 'ce']);
+assert.match(settingsPop.innerHTML, /id="a-pot-times" type="text" inputmode="text"/);
 assert.match(settingsPop.innerHTML, /alert_tower/);
 assert.match(settingsPop.innerHTML, /class="settings-nav"/);
 assert.match(settingsPop.innerHTML, /data-settings-section="general"[^>]+aria-selected="true"/);

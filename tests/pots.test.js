@@ -435,6 +435,19 @@ assert.equal(
   null,
   'a malformed tracker fingerprint must not drive fast preview',
 );
+const missedIsland = { ...consistentIsland, fingerprint: 'C'.repeat(64), fingerprintValid: false };
+let missWrites = 0;
+let lastMiss;
+Object.defineProperty(missedIsland, 'fingerprintMiss', {
+  get() { return lastMiss; },
+  set(value) { lastMiss = value; missWrites++; },
+});
+for (const timestamp of [1720000080, 1720000085, 1720000090]) {
+  assert.equal(Pots.matchSnapshotIsland([missedIsland], [1962, 1976], 101, 1252, timestamp), null);
+}
+assert.equal(missWrites, 1, 'repeat misses in one minute must reuse the negative result');
+assert.equal(Pots.matchSnapshotIsland([missedIsland], [1962, 1976], 101, 1252, 1720000140), null);
+assert.equal(missWrites, 2, 'advance the lookup window on the next minute');
 const recoveredIsland = {
   ...consistentIsland,
   fingerprintValid: false,

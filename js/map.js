@@ -56,14 +56,21 @@
       });
       s += '</g>';
 
-      s += '<g class="treasure-wrap">' + treasureSvg() + '</g>';
-      s += '<g class="route-wrap">' + routeSvg() + '</g>';
-      s += '<g class="radar-wrap">' + radarSvg() + '</g>';
-      s += '<g class="hi-wrap">' + highlightsSvg() + '</g>';
-      s += '<g class="you-wrap">' + youMarker() + '</g>';
+      var dynamic = {
+        treasure: treasureSvg(), route: routeSvg(), radar: radarSvg(), hi: highlightsSvg(), you: youMarker()
+      };
+      s += '<g class="treasure-wrap">' + dynamic.treasure + '</g>';
+      s += '<g class="route-wrap">' + dynamic.route + '</g>';
+      s += '<g class="radar-wrap">' + dynamic.radar + '</g>';
+      s += '<g class="hi-wrap">' + dynamic.hi + '</g>';
+      s += '<g class="you-wrap">' + dynamic.you + '</g>';
 
       s += '</svg>';
       container.innerHTML = s;
+      if (container.querySelector) Object.keys(dynamic).forEach(function (key) {
+        var wrap = container.querySelector('.' + key + '-wrap');
+        if (wrap) wrap._ocSvg = dynamic[key];
+      });
     },
 
     updatePlayer: function (container) {
@@ -71,7 +78,11 @@
       if (!container) return;
       var wrap = container.querySelector('.you-wrap');
       if (!wrap) return this.render(container);
-      wrap.innerHTML = youMarker();
+      var pp = OC.Overlay && OC.Overlay.playerPos, prev = wrap._ocPosition;
+      if (pp && prev && Math.abs(pp.x - prev.x) < 0.1 && Math.abs(pp.z - prev.z) < 0.1 &&
+          ((pp.h != null && prev.h != null && Math.abs(pp.h - prev.h) < 0.02) || (!isFinite(pp.h) && !isFinite(prev.h)))) return;
+      wrap._ocPosition = pp && { x: pp.x, z: pp.z, h: pp.h };
+      setSvg(wrap, youMarker());
     },
 
     updateHighlights: function (container) {
@@ -79,7 +90,7 @@
       if (!container) return;
       var wrap = container.querySelector('.hi-wrap');
       if (!wrap) return this.render(container);
-      wrap.innerHTML = highlightsSvg();
+      setSvg(wrap, highlightsSvg());
     },
 
     updateTreasure: function (container) {
@@ -87,7 +98,7 @@
       if (!container) return;
       var wrap = container.querySelector('.treasure-wrap');
       if (!wrap) return this.render(container);
-      wrap.innerHTML = treasureSvg();
+      setSvg(wrap, treasureSvg());
     },
 
     updateRoute: function (container) {
@@ -95,7 +106,7 @@
       if (!container) return;
       var wrap = container.querySelector('.route-wrap');
       if (!wrap) return this.render(container);
-      wrap.innerHTML = routeSvg();
+      setSvg(wrap, routeSvg());
     },
 
     updateRadar: function (container) {
@@ -103,7 +114,7 @@
       if (!container) return;
       var wrap = container.querySelector('.radar-wrap');
       if (!wrap) return this.render(container);
-      wrap.innerHTML = radarSvg();
+      setSvg(wrap, radarSvg());
     },
 
     toggle: function (key, container) {
@@ -112,7 +123,14 @@
     }
   };
 
+  function setSvg(wrap, markup) {
+    if (wrap._ocSvg === markup) return;
+    wrap.innerHTML = markup;
+    wrap._ocSvg = markup;
+  }
+
   function treasureSvg() {
+    if (OC.MAP && OC.MAP.variant === 'subterrane') return '';
     var view = OC.Treasure && OC.Treasure.view ? OC.Treasure.view() : null;
     var map = OC.MAP || {};
     if (!view || !view.active || Number(view.territory) !== Number(map.territory)) return '';
@@ -148,6 +166,11 @@
     var s = '';
     list.forEach(function (target) {
       if (!isFinite(target.x) || !isFinite(target.z)) return;
+      if (OC.MAP && Number(OC.MAP.territory) === 1346) {
+        var underground = isFinite(target.y) && target.y < -70;
+        if ((OC.MAP.variant === 'subterrane' && !underground) ||
+            (OC.MAP.variant === 'surface' && underground)) return;
+      }
       var x = Number(target.x) + center;
       var y = Number(target.z) + center;
       var color = colors[target.kind] || '#fff';
@@ -155,7 +178,7 @@
       s += '<g class="radar-mark radar-' + esc(target.kind) + '">' +
         '<circle class="radar-pulse" cx="' + x + '" cy="' + y + '" r="34" fill="none" stroke="' + color + '" stroke-width="7"/>' +
         '<circle cx="' + x + '" cy="' + y + '" r="22" fill="' + color + '" stroke="#071019" stroke-width="6"/>' +
-        '<text x="' + x + '" y="' + (y + 10) + '" text-anchor="middle" class="radar-label">' + label + '</text>' +
+        '<text x="' + x + '" y="' + (y + 10) + '" text-anchor="middle" class="radar-label">' + esc(label) + '</text>' +
         '</g>';
     });
     return s;
@@ -197,25 +220,27 @@
 
   function highlightsSvg() {
     var ids = (OC.State && OC.State.highlights) || [];
-    // Prefer nearby getCombatants coordinates; fall back to static encounter data.
-    var bossPos = (OC.Overlay && OC.Overlay.bossPos) || {};
+    var ping = OC.State && OC.State.ping;
+    if (ping && ids.indexOf(ping) < 0) ids = ids.concat(ping);
     var center = (OC.MAP && OC.MAP.center) || 1024;
     var s = '';
     ids.forEach(function (id) {
-      var loc = bossPos[id] || OC.MAP.encounters[id]; if (!loc) return;
+      var loc = OC.MAP.encounters[id]; if (!loc) return;
       var isCe = !!OC.CES[id];
       var col = isCe ? '#ff4d4d' : (OC.POTS[id] ? '#b061ff' : '#ffd24d');
       var x = loc[0] + center, y = loc[1] + center;
       var label = OC.localName((OC.CES[id] || OC.FATES[id] || OC.POTS[id] || {}).name, OC.Settings.get('lang')) || '';
-      s += '<g class="hi-mark">' +
+      var anchor = x < 260 ? 'start' : x > 1788 ? 'end' : 'middle';
+      var labelX = Math.max(10, Math.min(2038, x));
+      s += '<g class="hi-mark' + (id === ping ? ' ping' : '') + '">' +
         '<circle cx="' + x + '" cy="' + y + '" r="42" fill="none" stroke="' + col + '" stroke-width="8"/>' +
         '<circle cx="' + x + '" cy="' + y + '" r="14" fill="' + col + '" stroke="#000" stroke-width="3"/>' +
-        '<text x="' + x + '" y="' + (y - 62) + '" text-anchor="middle" class="hi-label">' + esc(label) + '</text></g>';
+        '<text x="' + labelX + '" y="' + (y < 140 ? y + 92 : y - 62) + '" text-anchor="' + anchor + '" class="hi-label">' + esc(label) + '</text></g>';
     });
     return s;
   }
 
-  function esc(s) { return String(s == null ? '' : s).replace(/[&<>]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]; }); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
 
   function youMarker() {
     var pp = OC.Overlay && OC.Overlay.playerPos;
@@ -224,7 +249,7 @@
     var x = pp.x + center, y = pp.z + center;
     var g = '<g class="you">';
     // Heading is radians; zero faces south/down on the SVG map.
-    if (pp.h != null) {
+    if (pp.h != null && isFinite(pp.h)) {
       var d = { x: Math.sin(pp.h), y: Math.cos(pp.h) };
       var pr = { x: Math.cos(pp.h), y: -Math.sin(pp.h) };
       var tip = [x + d.x * 46, y + d.y * 46];
