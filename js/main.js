@@ -72,6 +72,309 @@
     collapsed: false,
     _dc: [],        // Deduplicated Magic Pot overview, sorted for display.
 
+    mySdTrackingId: null, mySdNumber: 0, mySdBindMode: '', mySdTerritory: 0,
+    _sdStayId: '', _sdLogLocation: null, _sdSnapshotIslands: [], _sdRows: [], _sdIslands: [],
+    _sdIsland: null, _sdLoaded: false, _sdLastFetch: 0, _sdLastMode: '', _sdFetching: false,
+    _sdLastSnapMode: '', _dcError: false,
+    _sdMissingCount: 0, _sdKillsByTracking: {}, _sdLastKillsAt: 0, _sdLastKillsKey: '',
+    _sdKillsFetching: false, _sdEnvFetching: false, _sdEnvTerritory: 0, _sdKillTimes: {},
+
+    usesSilverDasher: function () {
+      return !!(OC.SilverDasher && this.trackerDatacenters().indexOf(CN_PRIMARY_DC) >= 0);
+    },
+
+    activeTerritory: function () {
+      var zone = Number(OC.Overlay.territoryId);
+      if (zone === 1252 || zone === 1346) return zone;
+      return Number(OC.MAP && OC.MAP.territory) === 1346 ? 1346 : 1252;
+    },
+
+    shouldPollSilverDasher: function () {
+      return this.usesSilverDasher() && !OC.SilverDasher.state.blocked &&
+        !(typeof document !== 'undefined' && document && document.hidden) &&
+        !(OC.Overlay.connected && !OC.Overlay.inOccult && this.openPanel !== 'dcpots');
+    },
+
+    pollSilverDasher: function () {
+      var pending = this.openPanel === 'battle' && !State.detailError && State.detailSdTrackingId;
+      this.fetchSilverDasher(false, pending && !this.sdRow(pending) ? pending : null);
+      this.fetchSilverDasherEnv();
+      this.fetchSilverDasherKills();
+    },
+
+    fetchSilverDasherEnv: function () {
+      var sd = OC.SilverDasher, time = Date.now(), zone = this.activeTerritory();
+      if (!this.shouldPollSilverDasher() || this._sdEnvFetching || time < sd.state.nextAllowedAt ||
+          (sd.state.lastEnvAt && (!this._sdEnvTerritory || this._sdEnvTerritory === zone) &&
+           time - sd.state.lastEnvAt < sd.ENV_POLL_MS)) return;
+      this._sdEnvFetching = true;
+      return sd.fetchEnvironment(zone).then(function (res) {
+        if (res.ok) App._sdEnvTerritory = zone;
+        App._sdEnvFetching = false;
+      }, function () { App._sdEnvFetching = false; });
+    },
+
+    fetchSilverDasherKills: function (force) {
+      var detail = State.detail, sd = OC.SilverDasher, time = Date.now();
+      if (this.openPanel !== 'battle' || !this.shouldPollSilverDasher() || this._sdKillsFetching ||
+          time < sd.state.nextAllowedAt || !detail || !(detail.sdNumber > 0) || !detail.sdTrackingId) return;
+      var zone = Number(detail.territory) || this.activeTerritory();
+      var key = zone + ':' + detail.sdNumber, tracking = detail.sdTrackingId;
+      var delay = force && this._sdLastKillsKey !== key ? 5000 : sd.KILLS_POLL_MS;
+      if ((this._sdLastKillsKey && time - this._sdLastKillsAt < delay) ||
+          (this._sdKillTimes[key] != null && time - this._sdKillTimes[key] < sd.KILLS_POLL_MS)) return;
+      var windows = sd.buildKillWindows(zone, detail.sdNumber, detail.sdRawHistory, sd.state.retainedFromMs, sd.nowMs());
+      var generation = this._locateGeneration || 0;
+      this._sdLastKillsAt = this._sdKillTimes[key] = time;
+      this._sdLastKillsKey = key;
+      this._sdKillsFetching = true;
+      return sd.fetchKills(zone, windows).then(function (res) {
+        App._sdKillsFetching = false;
+        if (!res.ok || generation !== (App._locateGeneration || 0) || !App.usesSilverDasher()) return;
+        App._sdKillsByTracking[tracking] = res;
+        if (App.openPanel === 'battle' && State.detail && State.detail.sdTrackingId === tracking) {
+          State.detail.sdKills = res.countsByCe;
+          App.renderPanel();
+        }
+      }, function () { App._sdKillsFetching = false; });
+    },
+
+    fetchSilverDasher: function (throttled, detailTracking) {
+      var sd = OC.SilverDasher, time = Date.now();
+      if (!this.shouldPollSilverDasher() || this._sdFetching || time < sd.state.nextAllowedAt ||
+          (this._sdLastFetch && time - this._sdLastFetch < (throttled ? 10000 : sd.MIN_POLL_MS))) return;
+      var zone = this.activeTerritory(), generation = this._locateGeneration || 0;
+      var tracking = detailTracking || (this.openPanel !== 'dcpots' && this.mySdTrackingId);
+      var options = tracking ? { tracking: tracking } : { overview: true };
+      this._sdLastFetch = time;
+      this._sdFetching = true;
+      return sd.fetchExploration(zone, options).then(function (res) {
+        App._sdFetching = false;
+        if (generation !== (App._locateGeneration || 0) || zone !== App.activeTerritory() ||
+            !App.usesSilverDasher() || (tracking && tracking !== App.mySdTrackingId &&
+            tracking !== State.detailSdTrackingId)) return;
+        var snap = res.ok && sd.normalizeSnapshot(zone, res.data, options);
+        if (snap) App._sdLastSnapMode = snap.mode;
+        if (!snap || snap.preservePrevious) {
+          App.updateSettingsStatus();
+          if (!State.detail && State.detailSdTrackingId && App.openPanel === 'battle') {
+            State.detailError = true;
+            App.renderPanel();
+          }
+          return;
+        }
+        App._sdSnapshotIslands = snap.islands;
+        if (snap.mode === 'on') {
+          App._sdLastMode = tracking ? 'tracking' : 'overview';
+          if (!tracking) {
+            App._sdMissingCount = 0;
+            App._sdRows = snap.rows;
+          } else if (!snap.found) {
+            if (tracking === App.mySdTrackingId && ++App._sdMissingCount >= 2) {
+              App._sdRows = App._sdRows.filter(function (r) { return r.sd_tracking_id !== tracking; });
+              App.releaseSdBinding(false);
+              App.refreshHighlights();
+            }
+          } else if (snap.rows.length) {
+            if (tracking === App.mySdTrackingId) App._sdMissingCount = 0;
+            App._sdRows = App._sdRows.filter(function (r) { return r.sd_tracking_id !== tracking; });
+            App._sdRows.push(snap.rows[0]);
+          }
+          App._sdIslands = OC.Pots.islandList(App._sdRows);
+          App.rebuildDcOverview();
+          if (!App._dcLoaded) App._trackerLoaded = false;
+          App._sdLoaded = App._dcLoaded = true;
+          if (!tracking || (tracking === App.mySdTrackingId && snap.found)) App.resolveMySdIsland();
+          App.updateChips();
+        }
+        App.updateSettingsStatus();
+        if (App.openPanel === 'dcpots') App.renderPanel();
+        if (App.openPanel === 'battle') {
+          if (State.detailSdTrackingId && !State.detail && !App.sdRow(State.detailSdTrackingId)) State.detailError = true;
+          App.refreshSdDetail();
+        }
+      }, function () {
+        App._sdFetching = false;
+        App.updateSettingsStatus();
+      });
+    },
+
+    rebuildDcOverview: function (timestamp) {
+      var rows = this._dcRows || [];
+      var overview = OC.Pots.dcOverview(rows, timestamp);
+      this._trackerOverview = overview;
+      this._dc = this.usesSilverDasher() && this._sdRows.length
+        ? OC.SilverDasher.mergeOverviewLists(overview, rows, this._sdRows, timestamp) : overview;
+    },
+
+    sdRow: function (tracking) {
+      return this._sdRows.filter(function (r) { return r.sd_tracking_id === tracking; })[0];
+    },
+
+    hasConfirmedSdBinding: function () {
+      return !!(this.mySdTrackingId && this.usesSilverDasher() &&
+        (!this.mySdTerritory || this.mySdTerritory === this.activeTerritory()));
+    },
+
+    sdLocatingOptions: function () {
+      var loc = this._sdLogLocation;
+      return {
+        identifying: !!(this.usesSilverDasher() && loc && loc.territory === this.activeTerritory() && loc.island === 0),
+        islands: this.usesSilverDasher() ? this._sdSnapshotIslands.slice() : []
+      };
+    },
+
+    releaseSdBinding: function () {
+      if (this.mySdTrackingId && State.detailSdTrackingId === this.mySdTrackingId) {
+        State.detailSdTrackingId = null;
+        State.detailSdNumber = 0;
+        State.detail = this._detailTracker || null;
+        State.detailLocating = !State.detail && this.openPanel === 'battle';
+        if (State.detailLocating) State.detailId = State.detailRowId = null;
+      }
+      this.mySdTrackingId = null;
+      this.mySdNumber = this.mySdTerritory = this._sdMissingCount = 0;
+      this.mySdBindMode = '';
+      this._sdManualLink = null;
+      this._sdAppliedRow = this._sdIsland = null;
+    },
+
+    bindSdIsland: function (tracking, number, mode, manualLink) {
+      if (this.mySdTrackingId !== tracking) this.releaseSdBinding();
+      this.mySdTrackingId = tracking;
+      this.mySdNumber = number;
+      this.mySdBindMode = mode;
+      this._sdManualLink = manualLink;
+      this.mySdTerritory = this.activeTerritory();
+      var row = this.sdRow(tracking);
+      if (row && row.sd_number === number) this.applySdIslandRow(row);
+      return tracking;
+    },
+
+    resolveMySdIsland: function () {
+      if (!this.usesSilverDasher()) return null;
+      var loc = this._sdLogLocation, zone = this.activeTerritory(), row;
+      var islands = this._sdSnapshotIslands;
+      if (loc && loc.territory === zone && loc.island > 0 && !loc.verified) {
+        var logged = islands.filter(function (i) { return i.number === loc.island; })[0];
+        if (logged && logged.trackingId) {
+          loc.verified = true;
+          return this.bindSdIsland(logged.trackingId, logged.number, 'log');
+        }
+      }
+      if (this.hasConfirmedSdBinding()) {
+        var current = islands.filter(function (i) { return i.trackingId === App.mySdTrackingId; })[0];
+        if (current) this.mySdNumber = current.number;
+        row = this.sdRow(this.mySdTrackingId);
+        if (row && row.sd_number === this.mySdNumber) this.applySdIslandRow(row);
+        return this.mySdTrackingId;
+      }
+      if (!this._sdRows.length) return null;
+      if (this.myIslandRowId && this._bindingConfirmed) {
+        var tracker = this.boundIslandRecord() || (this._islands || []).filter(function (i) {
+          return i.rowId === App.myIslandRowId;
+        })[0];
+        row = tracker && OC.SilverDasher.findMatchingSdRow(tracker, this._sdRows);
+        if (row) return this.bindSdIsland(row.sd_tracking_id, row.sd_number, 'linked');
+      }
+      var evidence = this.instanceEvidence();
+      var match = OC.Pots.matchIsland(this._sdIslands, evidence, CN_PRIMARY_DC, 15);
+      row = match && this._sdRows.filter(function (r) { return r.tracker_id === match.id; })[0];
+      if (row && this.islandBindingEvidenceStatus(evidence, OC.SilverDasher.rowToHistory(row), row.last_fate).authorized) {
+        return this.bindSdIsland(row.sd_tracking_id, row.sd_number, 'evidence');
+      }
+      return null;
+    },
+
+    applySdIslandRow: function (row) {
+      if (!this.hasConfirmedSdBinding() || row.sd_tracking_id !== this.mySdTrackingId) return;
+      this.mySdNumber = row.sd_number;
+      if (this._sdAppliedRow === row && this._sdIsland) return;
+      var hist = OC.SilverDasher.rowToHistory(row);
+      this.checkSdIslandAlerts(hist);
+      this._sdAppliedRow = row;
+      this._sdIsland = hist;
+      this.refreshHighlights();
+    },
+
+    handleSilverDasherLocation: function (loc) {
+      var zone = Number(OC.Overlay.territoryId);
+      if (!this.usesSilverDasher() || (loc.territory !== 1252 && loc.territory !== 1346) ||
+          ((zone === 1252 || zone === 1346) && loc.territory !== zone)) return;
+      var sameStay = this.mySdBindMode === 'log' && this.mySdTrackingId &&
+        loc.stayId && loc.stayId === this._sdStayId;
+      if (this._sdLogLocation && this._sdStayId !== loc.stayId) {
+        this.releaseSdBinding(false);
+        this.refreshHighlights();
+      }
+      this._sdStayId = loc.stayId;
+      this._sdLogLocation = Object.assign({}, loc);
+      // Island numbers can change before the next snapshot arrives.
+      if (sameStay) this._sdLogLocation.verified = true;
+      this.resolveMySdIsland();
+      if (loc.island > 0 && (!this._sdLogLocation.verified || !this._sdIsland)) this.fetchSilverDasher(true);
+      this.updateChips();
+      this.updateSettingsStatus();
+      if (this.openPanel === 'battle') this.refreshSdDetail();
+    },
+
+    handleSilverDasherCe: function (msg) {
+      if (!this.hasConfirmedSdBinding() || !this._sdIsland || !(this.mySdNumber > 0) ||
+          Number(msg.island) !== this.mySdNumber || Number(msg.territory) !== this.activeTerritory()) return;
+      this._sdIsland = OC.SilverDasher.applyLiveCeMessage(this._sdIsland, msg);
+      this.checkSdIslandAlerts(this._sdIsland);
+      this.refreshHighlights();
+      if (this.openPanel === 'battle' && State.detailSdTrackingId === this.mySdTrackingId) this.refreshSdDetail();
+    },
+
+    selectSdIslandManual: function (tracking) {
+      if (!this.usesSilverDasher()) return;
+      var item = this._sdSnapshotIslands.filter(function (i) { return i.trackingId === tracking; })[0];
+      if (!item) return;
+      var selected = this.sdRow(tracking), link;
+      if (State.detailSdTrackingId === tracking && State.detailRowId) {
+        link = { id: State.detailRowId, tracker_id: State.detailId };
+      } else if (selected) {
+        var rows = this._dcRows || [];
+        for (var i = 0; i < rows.length; i++) {
+          var row = rows[i];
+          if (!(row.id > 0) || !OC.SilverDasher.findMatchingSdRow(row, [selected])) continue;
+          var mine = Number(row.id) === Number(this.myIslandRowId);
+          if (!link || mine) link = { id: row.id, tracker_id: row.tracker_id };
+          if (mine) break;
+        }
+      }
+      this.bindSdIsland(tracking, item.number, 'manual', link);
+      this.updateChips();
+      return this.showSdIsland(tracking, item.number, link && link.id, link && link.tracker_id);
+    },
+
+    canMergeBoundTracker: function () {
+      return this.mySdBindMode !== 'manual' ||
+        !!(this._sdManualLink && Number(this._sdManualLink.id) === Number(this.myIslandRowId));
+    },
+
+    clearSdIslandManual: function () {
+      if (this.mySdBindMode !== 'manual') return;
+      this.releaseSdBinding();
+      this.refreshHighlights();
+      this.updateChips();
+      if (this.openPanel === 'battle') this.renderPanel();
+    },
+
+    currentMergedIsland: function () {
+      if (!this.hasConfirmedSdBinding() || !this._sdIsland) return this._island;
+      return this.mergeSdDetail(this.canMergeBoundTracker() ? this._island : null, this._sdIsland);
+    },
+
+    mergeSdDetail: function (tracker, hist) {
+      var merged = OC.SilverDasher.mergeIslandHistories(tracker, hist);
+      var kills = this._sdKillsByTracking[hist.sdTrackingId];
+      if (kills) merged.sdKills = kills.countsByCe;
+      return merged;
+    },
+
+
     trackerCheckDelayMs: function () {
       return 2500 + Math.floor(Math.random() * 1500);
     },
@@ -160,6 +463,7 @@
       this.updateChips();
       if (this.openPanel) this.renderPanel();
       this.fetchDc(true);
+      if (region === 'cn') this.pollSilverDasher();
     },
 
     init: function () {
@@ -203,6 +507,12 @@
       this.updateRadar();
       OC.Overlay.start();
       this.fetchDc();
+      if (typeof document !== 'undefined' && document && document.addEventListener) {
+        document.addEventListener('visibilitychange', function () {
+          if (!document.hidden) App.pollSilverDasher();
+        });
+      }
+      this.pollSilverDasher();
       this.startLoops();
     },
 
@@ -271,7 +581,14 @@
           if (body) body.scrollTop = 0;
           return;
         }
-        if (e.target.closest('[data-retry]')) return App.showIsland(State.detailId, State.detailRowId);
+        var pick = e.target.closest('[data-sd-select-tracking]');
+        if (pick) return App.selectSdIslandManual(pick.getAttribute('data-sd-select-tracking'));
+        if (e.target.closest('[data-sd-unbind]')) return App.clearSdIslandManual();
+        if (e.target.closest('[data-retry]')) {
+          if (State.detailSdTrackingId) return App.showSdIsland(State.detailSdTrackingId, State.detailSdNumber,
+            State.detailRowId, State.detailId);
+          return App.showIsland(State.detailId, State.detailRowId);
+        }
         var row = e.target.closest('[data-ping]');
         if (row && !e.target.closest('button')) App.pingEncounter(Number(row.getAttribute('data-ping')));
         if (e.target.closest('[data-close]')) App.closePanel();
@@ -504,6 +821,7 @@
         }
       }
       if (record) this.applyIslandRecord(record, this.myIslandId);
+      if (confirmed && !this.mySdTrackingId && this.resolveMySdIsland()) this.refreshSdDetail();
       return this.myIslandId;
     },
 
@@ -999,11 +1317,22 @@
             return !!updated;
           });
         });
+      function refreshStatus() { App.updateSettingsStatus(); }
+      this._uploadChain.then(refreshStatus, refreshStatus);
       return this._uploadChain;
     },
 
     // Re-identify after every zone, instance, or connection change, even within one territory.
     resetIsland: function (preserveLocal) {
+      this.releaseSdBinding();
+      this._sdRows = []; this._sdIslands = []; this._sdSnapshotIslands = [];
+      this._sdLoaded = false; this._sdLastFetch = 0; this._sdLastMode = '';
+      this._sdLastSnapMode = ''; this._trackerLoaded = false; this._dcError = false;
+      this._sdKillsByTracking = {}; this._sdLastKillsAt = 0; this._sdLastKillsKey = '';
+      this._sdAppliedRow = this._detailTracker = this._trackerOverview = null;
+      State.detailSdTrackingId = null; State.detailSdNumber = 0; State.detailRowId = null;
+      if (!preserveLocal) { this._sdStayId = ''; this._sdLogLocation = null; }
+      else if (this._sdLogLocation) this._sdLogLocation.verified = false;
       this.myIslandId = null; this.myIslandRowId = null; this.myIslandFingerprint = '';
       this.myIslandDatacenter = 0; this.myIslandTerritory = 0;
       this._evidenceKey = ''; this._contextFingerprint = ''; this._contextFingerprints = [];
@@ -1091,11 +1420,16 @@
       if (this.openPanel === which) return this.closePanel();
       this.openPanel = which;
       document.getElementById('popover').classList.remove('hidden');
-      if (which === 'dcpots') this.fetchDc();
+      if (which === 'dcpots') {
+        this.fetchDc();
+        this.pollSilverDasher();
+      }
       this.renderPanel();
     },
     closePanel: function () {
       this.openPanel = null;
+      this._detailTracker = null;
+      State.detailSdTrackingId = null; State.detailSdNumber = 0;
       State.detailId = null; State.detail = null; State.detailLocating = false;
       document.getElementById('popover').classList.add('hidden');
       this.syncPanelButtons();
@@ -1122,7 +1456,17 @@
     // retain the locator instead of duplicating the regional overview.
     showMyIsland: function () {
       var id = this.resolveMyIsland();
+      this.resolveMySdIsland();
+      if (this.hasConfirmedSdBinding()) {
+        if (this.mySdBindMode === 'manual') {
+          var link = this._sdManualLink;
+          return this.showSdIsland(this.mySdTrackingId, this.mySdNumber, link && link.id, link && link.tracker_id);
+        }
+        return this.showSdIsland(this.mySdTrackingId, this.mySdNumber, this.myIslandRowId, id);
+      }
       if (id) return this.showIsland(id, this.myIslandRowId);
+      this._detailTracker = this._detailRequest = null;
+      State.detailSdTrackingId = State.detailRowId = null; State.detailSdNumber = 0;
       State.detail = null; State.detailId = null; State.detailLocating = true;
       this.openPanel = 'battle';
       var pop = document.getElementById('popover');
@@ -1132,37 +1476,87 @@
       this.updateMapPlacement();
       this.locateMyIslandFast(true);
       this.fetchDc(true);
+      this.fetchSilverDasher(true);
+    },
+
+    refreshSdDetail: function () {
+      if (!this.usesSilverDasher() || this.openPanel !== 'battle') return;
+      if (this.hasConfirmedSdBinding() && this.canMergeBoundTracker() && (State.detailLocating ||
+          (!State.detailSdTrackingId && State.detailRowId && State.detailRowId === this.myIslandRowId))) {
+        State.detailSdTrackingId = this.mySdTrackingId;
+        this._detailTracker = this._island;
+      }
+      var tracking = State.detailSdTrackingId;
+      if (tracking) {
+        var row = this.sdRow(tracking);
+        var hist = tracking === this.mySdTrackingId && this._sdIsland ||
+          (row && OC.SilverDasher.rowToHistory(row));
+        if (hist) {
+          State.detailSdNumber = hist.sdNumber;
+          State.detail = this.mergeSdDetail(this._detailTracker, hist);
+          State.detailError = State.detailLocating = false;
+        }
+      }
+      this.renderPanel();
+      this.fetchSilverDasherKills(true);
+    },
+
+    showSdIsland: function (trackingId, sdNumber, linkedRowId, linkedTrackerId) {
+      if (!this.usesSilverDasher() || !trackingId) return;
+      return this.openIslandDetail(linkedTrackerId, linkedRowId, trackingId, sdNumber);
     },
 
     showIsland: function (id, rowId) {
+      var tracker = rowId && (this._dcRows || []).filter(function (r) { return Number(r.id) === Number(rowId); })[0];
+      var row = tracker && this.usesSilverDasher() && OC.SilverDasher.findMatchingSdRow(tracker, this._sdRows);
+      return this.openIslandDetail(id, rowId, row && row.sd_tracking_id, row && row.sd_number);
+    },
+
+    openIslandDetail: function (id, rowId, tracking, number) {
+      this._detailRequest = null;
+      this._detailTracker = rowId && rowId === this.myIslandRowId ? this._island : null;
+      State.detailSdTrackingId = tracking || null;
+      State.detailSdNumber = number || 0;
       State.detailError = false;
       State.detailRowId = rowId;
       var generation = this._locateGeneration || 0;
       State.detail = null; State.detailId = id; State.detailLocating = false;
       this.openPanel = 'battle';
       document.getElementById('popover').classList.remove('hidden');
-      OC.UI.renderBattlePanel(document.getElementById('popover'), null, id); // Empty detail state while loading.
+      if (tracking) {
+        State.detail = this._detailTracker;
+        this.refreshSdDetail();
+        var detailFetch = !this.sdRow(tracking) && this.fetchSilverDasher(true, tracking);
+        if (!rowId) return detailFetch;
+      } else {
+        State.detail = this._detailTracker || null;
+        OC.UI.renderBattlePanel(document.getElementById('popover'), State.detail, id);
+      }
       this.syncPanelButtons();
       this.updateMapPlacement();
+      var initialTracker = this._detailTracker;
       var request = rowId ? OC.Api.fetchTrackerRow(rowId) : OC.Api.fetchTracker(id);
       this._detailRequest = request;
       return request.catch(function () { return null; }).then(function (rec) {
         if (App.openPanel !== 'battle' || State.detailId !== id || App._detailRequest !== request ||
-            generation !== (App._locateGeneration || 0) || State.detail) return;
+            generation !== (App._locateGeneration || 0) || App._detailTracker !== initialTracker) return;
         if (!rec) {
-          State.detailError = true;
+          if (!State.detail) State.detailError = true;
           App.renderPanel();
           return;
         }
         var territory = Number(rec.territory) || Number(OC.Overlay.territoryId) || Number(OC.MAP && OC.MAP.territory) || 0;
-        State.detail = {
+        App._detailTracker = State.detail = {
           territory: territory,
           lastUpdate: Number(rec.last_update) || 0,
           ce: pj(rec.encounter_history),
           fate: pj(rec.fate_history),
           pot: pj(rec.pot_history)
         };
-        App.renderPanel();
+        var linked = !tracking && App.usesSilverDasher() && OC.SilverDasher.findMatchingSdRow(rec, App._sdRows);
+        if (linked) State.detailSdTrackingId = linked.sd_tracking_id;
+        if (State.detailSdTrackingId) App.refreshSdDetail();
+        else App.renderPanel();
       });
     },
 
@@ -1173,7 +1567,7 @@
         item.etaSec = item.nextEpoch - timestamp;
         return item.etaSec <= 0;
       });
-      if (expired && this._dcRows) this._dc = OC.Pots.dcOverview(this._dcRows, timestamp);
+      if (expired && this._dcRows) this.rebuildDcOverview(timestamp);
       var conn = document.getElementById('chip-conn');
       if (conn) {
         conn.title = t(this.collapsed ? 'expand' : 'collapse');
@@ -1458,9 +1852,12 @@
       this._bindingRolloverFingerprint = '';
       this._bindingRolloverUntil = 0;
       this._previewIsland = null; this._island = null;
-      this._potAlertedFor = null; this._alerted = {};
-      State.detail = null; State.detailId = null;
+      this._potAlertedFor = null;
+      if (!this.hasConfirmedSdBinding()) this._alerted = {};
+      this._detailTracker = null;
+      State.detail = null; State.detailId = State.detailRowId = null;
       State.detailLocating = this.openPanel === 'battle';
+      if (this.hasConfirmedSdBinding()) this.refreshSdDetail();
     },
 
     // Trusted local transitions bypass instance matching; cloud timestamps require strict confirmation.
@@ -1468,15 +1865,17 @@
       // FATE rotation changes the current fingerprint. Revalidate a confirmed island with
       // accumulated transitions while locking territory and data center; local directors
       // remain authoritative for Pot liveness.
-      var cloudTimingAuthorized = this.boundIslandEvidenceStatus().authorized;
+      var cloudTimingAuthorized = this.canMergeBoundTracker() && this.boundIslandEvidenceStatus().authorized;
       var cloud = cloudTimingAuthorized && this._island && this._island.pot;
       if ((!cloud || !cloud.length) && cloudTimingAuthorized) {
-        var overview = (this._dc || []).filter(function (item) {
+        var overview = (this._trackerOverview || this._dc || []).filter(function (item) {
           return item.rowId === App.myIslandRowId;
         })[0];
         if (overview) cloud = overview.potHistory;
       }
 
+      var sdPot = this.hasConfirmedSdBinding() && this._sdIsland && this._sdIsland.pot;
+      if (sdPot && sdPot.length) cloud = OC.Pots.merge(cloud || [], sdPot);
       var local = this._localPot || {};
       var localDirectorsAreAuthoritative = OC.Overlay.connected && OC.Overlay.inOccult;
       var observedNow = now();
@@ -1536,7 +1935,10 @@
         });
         if (!replaced) merged.push(localEntry);
       });
-      var status = OC.Pots.status(merged, now());
+      var useSdClock = sdPot && sdPot.length && OC.SilverDasher.state.clockOffsetMs && sdPot.some(function (s) {
+        return merged.some(function (e) { return e.fate_id === s.fate_id && e.spawn_time === s.spawn_time; });
+      });
+      var status = OC.Pots.status(merged, useSdClock ? OC.SilverDasher.nowSec() : now());
 
       // A post-reload Update proves liveness and side, not spawn time; never derive a cycle anchor from it.
       if (activeId) {
@@ -1833,6 +2235,8 @@
     },
 
     wireOverlay: function () {
+      OC.Overlay.on('silverDasherLocation', function (loc) { App.handleSilverDasherLocation(loc); });
+      OC.Overlay.on('silverDasherCe', function (msg) { App.handleSilverDasherCe(msg); });
       OC.Overlay.on('connected', function () {
         App.syncSystemLanguage();
         App.updateChips();
@@ -1851,7 +2255,7 @@
         }
         App.resetIsland();
         App.updateChips(); App.updateMapVisible();
-        if (OC.Overlay.inOccult) App.fetchDc();
+        if (OC.Overlay.inOccult) { App.fetchDc(); App.pollSilverDasher(); }
       });
       OC.Overlay.on('position', function () {
         if (OC.selectMap && OC.selectMap(OC.Overlay.territoryId, OC.Overlay.playerPos)) {
@@ -1866,6 +2270,7 @@
         } else App.locateMyIslandFast();
       });
       OC.Overlay.on('playerContext', function () {
+        App.pollSilverDasher();
         App.scheduleKnownTrackerChecks();
         if (App.resolveMyIsland()) App.pollMyIsland(true);
         else App.locateMyIslandFast(true).then(function (found) {
@@ -1897,6 +2302,7 @@
           }
         }
         if (!active && detail.eventType === 'remove') App.recordTowerCompletion(id);
+        if (!App.mySdTrackingId && App.resolveMySdIsland()) App.refreshSdDetail();
         App.refreshHighlights();
         if (!App.myIslandRowId) App.updatePreviewIsland();
         if (active) App.alertEncounter(id);
@@ -1931,7 +2337,7 @@
       return OC.Api.fetchDcPots(this.trackerDatacenters(), 1800, territory).then(function (rows) {
         if (generation !== (App._locateGeneration || 0)) return;
         App._dcRows = rows;
-        App._dc = OC.Pots.dcOverview(rows);
+        App.rebuildDcOverview();
         var misses = {};
         (App._islands || []).forEach(function (item) {
           if (item.fingerprintMiss) misses[item.rowId] = item.fingerprintMiss;
@@ -1940,7 +2346,8 @@
         App._islands.forEach(function (item) {
           if (misses[item.rowId]) item.fingerprintMiss = misses[item.rowId];
         });
-        App._dcLoaded = true;
+        App._trackerLoaded = App._dcLoaded = true;
+        App._dcError = false;
         var boundBefore = App.myIslandRowId;
         var resolved = App.resolveMyIsland();
         if (resolved && !boundBefore) App.queueIslandUpload();
@@ -1954,10 +2361,14 @@
           // New bindings apply the matching row in resolveMyIsland.
           if (boundBefore === App.myIslandRowId) App.applyIslandRecord(mine, App.myIslandId);
         }
+        if (!App.mySdTrackingId && App.resolveMySdIsland()) App.refreshSdDetail();
         App.updateChips();
+        App.updateSettingsStatus();
         if (App.openPanel === 'dcpots') App.renderPanel();
       }).catch(function () {
-        if (generation === (App._locateGeneration || 0)) App._dcLoaded = true;
+        if (generation !== (App._locateGeneration || 0)) return;
+        App._dcLoaded = App._dcError = true;
+        App.updateSettingsStatus();
       });
     },
 
@@ -1974,11 +2385,19 @@
       this.checkIslandAlerts(h);
       this._island = h;
       this.refreshHighlights();
-      if (this.openPanel === 'battle' && (State.detailLocating || State.detailId === id)) {
+      if (State.detailSdTrackingId && !this.canMergeBoundTracker()) return;
+      if (this.openPanel === 'battle' && (State.detailLocating || State.detailId === id ||
+          (this.mySdTrackingId && State.detailSdTrackingId === this.mySdTrackingId))) {
+        this._detailTracker = h;
+        State.detailRowId = this.myIslandRowId;
+        if (this.hasConfirmedSdBinding() && this.canMergeBoundTracker() && !State.detailSdTrackingId) {
+          State.detailSdTrackingId = this.mySdTrackingId;
+        }
         State.detailId = id;
         State.detailLocating = false;
         State.detail = h;
-        this.renderPanel();
+        if (State.detailSdTrackingId) this.refreshSdDetail();
+        else this.renderPanel();
       }
     },
 
@@ -2019,7 +2438,7 @@
         var id = Number(k); if (ids.indexOf(id) < 0) ids.push(id);
       });
       var trustLocalOnly = OC.Overlay.connected && OC.Overlay.inOccult;
-      var isl = this._island;
+      var isl = this.currentMergedIsland();
       if (isl) {
         var shared = trustLocalOnly ? isl.ce : isl.ce.concat(isl.fate).concat(isl.pot);
         shared.forEach(function (e) {
@@ -2091,20 +2510,30 @@
     },
 
     // Alert once per active lifetime; reporter-written spawn_time is too unstable to define one.
-    checkIslandAlerts: function (h) {
+    checkSdIslandAlerts: function (h) {
+      this.checkIslandAlerts(h, true);
+    },
+
+    checkIslandAlerts: function (h, silver) {
       // Use local 258 state for FATEs and Pots; a strictly bound tracker may supplement
       // North Horn CE alerts when local 259 data is unavailable.
       var ceFallbackOnly = OC.Overlay.connected && OC.Overlay.inOccult;
-      var first = !this._island;                 // Suppress alerts while establishing the baseline.
+      var other = silver ? this._island : this.hasConfirmedSdBinding() && this._sdIsland;
+      var first = silver ? !this._sdIsland : !this._island;
       var alerted = this._alerted = this._alerted || {};
       ['ce', 'fate', 'pot'].forEach(function (tp) {
         if (ceFallbackOnly && tp !== 'ce') return;
         h[tp].forEach(function (e) {
           var key = tp + ':' + e.fate_id;
+          var meta = (OC.Overlay.memMeta || {})[e.fate_id];
+          if (ceFallbackOnly && meta && meta.directorSeen && App.hasConfirmedSdBinding()) return;
           var active = tp === 'pot' ? isActiveCandidate(e) : isAlive(e, h.lastUpdate);
           if (!active) {
             // Hold the lock while memory remains active; cloud lag must not retrigger it.
-            if (!(OC.Overlay.memActive || {})[e.fate_id]) delete alerted[key];
+            var sharedActive = other && (other[tp] || []).some(function (item) {
+              return item.fate_id === e.fate_id && (tp === 'pot' ? isActiveCandidate(item) : isAlive(item, other.lastUpdate));
+            });
+            if (!sharedActive && !(OC.Overlay.memActive || {})[e.fate_id]) delete alerted[key];
             return;
           }
           if (alerted[key]) return;                            // Already alerted for this active lifetime.
@@ -2175,15 +2604,98 @@
     },
 
     startLoops: function () {
-      setInterval(function () { App.fetchDc(); }, 5000);
+      setInterval(function () { App.fetchDc(); App.pollSilverDasher(); }, 5000);
       // The one-second tick updates chips, timer text, and Pot reminders without full redraws.
       setInterval(function () {
         App.updateChips();
         App.checkPotPreAlert();
+        if (App.openPanel === 'settings') App.updateSettingsStatus();
         if (App.openPanel === 'dcpots' || App.openPanel === 'battle') {
           if (OC.UI.tickPanel()) App.renderPanel();
         }
       }, 1000);
+    },
+
+    sourceConnectionStates: function () {
+      var paused = OC.Overlay.connected && !OC.Overlay.inOccult && this.openPanel !== 'dcpots';
+      var tracker = OC.Api && OC.Api.state || {};
+      var app = this;
+      function status(tone, key, detail) {
+        return { tone: tone, badge: t('status_' + key), detail: detail || '' };
+      }
+      function count(islands) {
+        return (islands || []).length + ' ' + t('status_islands_count');
+      }
+      function trackerStatus() {
+        var code = tracker.lastStatus;
+        if (app._dcError || tracker.lastErrorAt > tracker.lastOkAt ||
+            (tracker.lastErrorAt && tracker.lastErrorAt === tracker.lastOkAt && (!code || code >= 400))) {
+          return status('err', 'error', code > 0 ? 'HTTP ' + code : '');
+        }
+        if (paused) return status('idle', 'paused');
+        if (!app._dcLoaded || app._trackerLoaded === false) return status('idle', 'connecting');
+        var detail;
+        if (app.myIslandRowId && app._bindingConfirmed) {
+          detail = t('status_bound_upload') + ' · #' + String(app.myIslandRowId).slice(-4);
+          if (tracker.lastUploadOk === false) detail += ' · ' + t('status_upload_fail');
+          if (tracker.lastUploadOk === true) detail += ' · ' + t('status_upload_ok');
+        } else {
+          detail = count(app._islands);
+          if (OC.Overlay.connected && OC.Overlay.inOccult) detail += ' · ' + t('locating');
+        }
+        return status('ok', 'connected', detail);
+      }
+      function silverStatus() {
+        if (!app.usesSilverDasher()) return status('idle', 'cn_only');
+        var state = OC.SilverDasher.state;
+        if (state.blocked) return status('err', 'blocked');
+        if (paused) return status('idle', 'paused');
+        var delay = state.nextAllowedAt - Date.now();
+        if (delay > 0) {
+          var retry = Math.max(1, Math.ceil(delay / 1000)) + 's ' + t('status_retry_in');
+          // A concurrent successful GET can finish during another endpoint's backoff.
+          var code = state.lastStatus === 200 ? state.retryStatus : state.lastStatus;
+          if (code === 429) return status('warn', 'rate_limited', '429 · ' + retry);
+          return status('err', 'error', (code > 0 ? 'HTTP ' + code + ' · ' : '') + retry);
+        }
+        if (app._sdLastSnapMode === 'unavailable' || app._sdLastSnapMode === 'shadow') {
+          return status('warn', app._sdLastSnapMode);
+        }
+        if (!app._sdLoaded) return status('idle', 'connecting');
+        var islands = app._sdSnapshotIslands, loc = app._sdLogLocation;
+        var detail = count(islands);
+        if (app.hasConfirmedSdBinding()) {
+          detail = t('sd_island_prefix') + app.mySdNumber + ' · ' + t('status_bound_' + app.mySdBindMode) +
+            (islands.length ? ' · ' + detail : '');
+        } else if (loc && loc.territory === app.activeTerritory() && loc.island === 0) {
+          detail = t('sd_identifying') + ' · ' + detail;
+        } else if (OC.Overlay.inOccult) detail += ' · ' + t('locating');
+        return status('ok', 'connected', detail);
+      }
+      return { tracker: trackerStatus(), silverDasher: silverStatus() };
+    },
+
+    renderSourceStatusHtml: function () {
+      var states = this.sourceConnectionStates();
+      function row(name, role, domain, state) {
+        return '<div class="source-status-row"><div class="source-status-head">' +
+          '<span class="source-status-name" title="' + domain + '">' + esc(t(name)) + '</span>' +
+          '<span class="source-status-role">' + esc(t(role)) + '</span>' +
+          '<span class="source-status-badge ' + state.tone + '"><span class="dot ' +
+          (state.tone === 'err' ? 'off' : state.tone) + '"></span>' + esc(state.badge) + '</span></div>' +
+          (state.detail ? '<div class="source-status-detail">' + esc(state.detail) + '</div>' : '') + '</div>';
+      }
+      return row('source_tracker_name', 'source_tracker_role', 'infi.ovh', states.tracker) +
+        row('sd_source_name', 'source_sd_role', 'nest.garlandtools.cn', states.silverDasher);
+    },
+
+    updateSettingsStatus: function () {
+      if (this.openPanel !== 'settings') return;
+      var pop = document.getElementById('popover');
+      var host = pop && pop.querySelector('[data-source-status]');
+      if (!host) return;
+      var html = this.renderSourceStatusHtml();
+      if (host._ocHtml !== html) host.innerHTML = host._ocHtml = html;
     },
 
     renderSettings: function (pop) {
@@ -2216,6 +2728,9 @@
       h += choiceRow(t('set_lang'), t('set_lang_help'), '<div class="choice-grid lang-choice" role="group" aria-label="' + esc(t('set_lang')) + '">' + languageButtons(languageMode) + '</div>');
       h += choiceRow(t('set_data_region'), t('set_data_region_help'), '<div class="choice-grid region-choice" role="group" aria-label="' + esc(t('set_data_region')) + '">' + dataRegionButtons(g('dataRegion')) + '</div>');
       h += '</div>';
+      var sourceHtml = this.renderSourceStatusHtml();
+      h += '<div class="settings-card"><div class="settings-card-title">' + t('settings_sources_title') + '</div>' +
+        '<div class="source-status-list" data-source-status role="status" aria-live="polite">' + sourceHtml + '</div></div>';
       h += '<div class="settings-card"><div class="settings-card-title">' + t('settings_display_title') + '</div>';
       h += rowChk('s-chips', t('set_show_chips'), g('showActiveChips'), t('set_show_chips_help'));
       h += sliderRow('s-op', 's-op-value', t('set_opacity'), g('opacity'), 0.3, 1, 0.05, Math.round(g('opacity') * 100) + '%');
@@ -2259,10 +2774,10 @@
       h += '</div></section>';
 
       h += '<div class="repo-link"><a id="s-repo" href="#">github.com/zhui-zi/OccultOverlay</a></div>';
-      var names = ['可畏', '三角初华', '柳墨琉', '茫lan', '皇帝驾到', '羽山凌', '魂魄妖妖梦', '正在烧烤中', '沧璃'];
-      h += '<div class="made-with">made with 💗 for ' + esc(names[Math.floor(Math.random() * names.length)]) + '</div>';
       h += '</div>';
       pop.innerHTML = h;
+      var sourceHost = pop.querySelector('[data-source-status]');
+      if (sourceHost) sourceHost._ocHtml = sourceHtml;
 
       var testAlert = pop.querySelector('#test-alert');
       if (testAlert) testAlert.addEventListener('click', function () {

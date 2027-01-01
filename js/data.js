@@ -33,6 +33,7 @@
   };
 
   // Backend services.
+  OC.SILVERDASHER = { baseUrl: 'https://nest.garlandtools.cn', territories: [1252, 1346] };
   OC.BACKEND = {
     url: 'https://infi.ovh/api/OccultTrackerV3',
     // Public anon-role JWT used by the upstream site.
@@ -210,31 +211,31 @@
 
   // Critical Encounters: encounter ID -> definition; spawn_type marks kill-triggered CEs.
   OC.CES = {
-    33: { name: { zh: '脑髓爱好者—夺心魔', en: 'Scourge of the Mind', ja: '脳髄愛好家「マインドフレイア」' }, drops: [49831, 49826, 47744], spawn_type: true, monster: { zh: '新月鬼鱼', en: 'Crescent Monk', ja: 'クレセント・モンク' }, monster_image: 'assets/trigger-monsters/33.png' },
+    33: { name: { zh: '脑髓爱好者—夺心魔', en: 'Scourge of the Mind', ja: '脳髄愛好家「マインドフレイア」' }, drops: [49831, 49826, 47744], spawn_type: true, prepMobId: 13879, monster: { zh: '新月鬼鱼', en: 'Crescent Monk', ja: 'クレセント・モンク' }, monster_image: 'assets/trigger-monsters/33.png' },
     34: { name: { zh: '黑色连队', en: 'The Black Regiment', ja: '黒の連隊' }, drops: [49831, 49826, 47749, 47752, 47732], spawn_type: false },
     35: { name: { zh: '愤怒的人造人—新月狂战士', en: 'The Unbridled', ja: '怒れる人造人間「クレセント・バーサーカー」' }, drops: [49831, 49826, 47744, 47751, 47730], spawn_type: false },
     36: { name: { zh: '潜影撕裂者—死亡爪', en: 'Crawling Death', ja: '忍び寄る爪「デスクロー」' }, drops: [49831, 49826, 47744], spawn_type: false },
-    37: { name: { zh: '挣脱封印的大妖异—回廊恶魔', en: 'Calamity Bound', ja: '封印大妖「クロイスターデーモン」' }, drops: [49831, 49826, 47745, 47728, 48008], spawn_type: true, monster: { zh: '新月墨渍', en: 'Crescent Inkstain', ja: 'クレセント・インクステイン' }, monster_image: 'assets/trigger-monsters/37.png' },
+    37: { name: { zh: '挣脱封印的大妖异—回廊恶魔', en: 'Calamity Bound', ja: '封印大妖「クロイスターデーモン」' }, drops: [49831, 49826, 47745, 47728, 48008], spawn_type: true, prepMobId: 13875, monster: { zh: '新月墨渍', en: 'Crescent Inkstain', ja: 'クレセント・インクステイン' }, monster_image: 'assets/trigger-monsters/37.png' },
     38: { name: { zh: '拟造使魔—水晶龙', en: 'Trial by Claw', ja: '模造されしもの「水晶竜」' }, drops: [49833, 49828, 47746], spawn_type: false },
-    39: { name: { zh: '双极的造物—神秘土偶', en: 'From Times Bygone', ja: '神秘の偶像「ミシカルアイドル」' }, drops: [49833, 49828, 47746, 47729], spawn_type: true, monster: { zh: '新月比布鲁斯', en: 'Crescent Byblos', ja: 'クレセント・ビブロス' }, monster_image: 'assets/trigger-monsters/39.png' },
+    39: { name: { zh: '双极的造物—神秘土偶', en: 'From Times Bygone', ja: '神秘の偶像「ミシカルアイドル」' }, drops: [49833, 49828, 47746, 47729], spawn_type: true, prepMobId: 13895, monster: { zh: '新月比布鲁斯', en: 'Crescent Byblos', ja: 'クレセント・ビブロス' }, monster_image: 'assets/trigger-monsters/39.png' },
     40: { name: { zh: '石制骑士团', en: 'Company of Stone', ja: '石造りの守護騎士たち' }, drops: [49827, 49832, 47748], spawn_type: false },
-    41: { name: { zh: '传说中的鲨鱼—尼姆瓣齿鲨', en: 'Shark Attack', ja: '伝説の鮫「ニーム・ペタロドゥス」' }, drops: [49833, 49828, 47747, 47731], spawn_type: true, monster: { zh: '新月小瓣齿鲨', en: 'Crescent Petalodite', ja: 'クレセント・レッサーペタロドゥス' }, monster_image: 'assets/trigger-monsters/41.png' },
-    42: { name: { zh: '双足狮人—跃立狮', en: 'On the Hunt', ja: '二足の獅子「ランパントライオン」' }, drops: [49827, 49832, 47748, 47757], spawn_type: true, monster: { zh: '新月风扇', en: 'Crescent Fan', ja: 'クレセント・ファン' }, monster_image: 'assets/trigger-monsters/42.png' },
+    41: { name: { zh: '传说中的鲨鱼—尼姆瓣齿鲨', en: 'Shark Attack', ja: '伝説の鮫「ニーム・ペタロドゥス」' }, drops: [49833, 49828, 47747, 47731], spawn_type: true, prepMobId: 13913, monster: { zh: '新月小瓣齿鲨', en: 'Crescent Petalodite', ja: 'クレセント・レッサーペタロドゥス' }, monster_image: 'assets/trigger-monsters/41.png' },
+    42: { name: { zh: '双足狮人—跃立狮', en: 'On the Hunt', ja: '二足の獅子「ランパントライオン」' }, drops: [49827, 49832, 47748, 47757], spawn_type: true, prepMobId: 13876, monster: { zh: '新月风扇', en: 'Crescent Fan', ja: 'クレセント・ファン' }, monster_image: 'assets/trigger-monsters/42.png' },
     43: { name: { zh: '防卫指令', en: 'With Extreme Prejudice', ja: 'セキュリティ・コマンドー' }, drops: [49833, 49828, 47747], spawn_type: false },
-    44: { name: { zh: '厌鸟巨兽—进化加鲁拉', en: 'Noise Complaint', ja: '鳥嫌いの巨獣「ネオガルラ」' }, drops: [49827, 49832, 47749], spawn_type: true, monster: { zh: '新月加鲁拉', en: 'Crescent Garula', ja: 'クレセント・ガルラ' }, monster_image: 'assets/trigger-monsters/44.png' },
+    44: { name: { zh: '厌鸟巨兽—进化加鲁拉', en: 'Noise Complaint', ja: '鳥嫌いの巨獣「ネオガルラ」' }, drops: [49827, 49832, 47749], spawn_type: true, prepMobId: 13884, monster: { zh: '新月加鲁拉', en: 'Crescent Garula', ja: 'クレセント・ガルラ' }, monster_image: 'assets/trigger-monsters/44.png' },
     45: { name: { zh: '贩卖诅咒的商贩—金钱龟', en: 'Cursed Concern', ja: '呪いの商亀「コイントートス」' }, drops: [49827, 49832, 47747, 47733], spawn_type: false },
     46: { name: { zh: '城塞守卫—复原狮像', en: 'Eternal Watch', ja: '復元された獅子像「リペアドライオン」' }, drops: [49827, 49832, 47748], spawn_type: false },
     47: { name: { zh: '昏暗妖魂—鬼火苗', en: 'Flame of Dusk', ja: '昏き篝火「ヒンキーパンク」' }, drops: [49833, 49828, 47746], spawn_type: false },
     48: { name: { zh: '两歧塔 力之塔', en: 'The Forked Tower: Blood', ja: 'フォークタワー：力の塔' }, drops: [47868, 47734, 47735, 47736, 47737], spawn_type: false, type: 'tower' },
 
     // North Horn rewards and elemental weaknesses.
-    49: { name: { zh: '四颚斧花—提蔛', en: 'Many Mouths to Feed', ja: '四つ顎の魔樹「ペレキュス」' }, drops: [49826, 49831, 50974], weakness: ['fire'], spawn_type: true, monster: { zh: '新月瓦魔蛾', en: 'Crescent Wamoura', ja: 'クレセント・ワモーラ' }, monster_image: 'assets/trigger-monsters/49.png' },
-    50: { name: { zh: '魔女复制体—卡洛菲斯提莉二重身', en: 'Doubled Trouble', ja: '魔女の複製体「カロフィステリ・ダブル」' }, drops: [49832, 49827, 51988, 50976], weakness: ['wind'], spawn_type: true, monster: { zh: '新月黑卫', en: 'Crescent Blackguard', ja: 'クレセント・ブラックガード' }, monster_image: 'assets/trigger-monsters/50.png' },
+    49: { name: { zh: '四颚斧花—提蔛', en: 'Many Mouths to Feed', ja: '四つ顎の魔樹「ペレキュス」' }, drops: [49826, 49831, 50974], weakness: ['fire'], spawn_type: true, prepMobId: 14908, monster: { zh: '新月瓦魔蛾', en: 'Crescent Wamoura', ja: 'クレセント・ワモーラ' }, monster_image: 'assets/trigger-monsters/49.png' },
+    50: { name: { zh: '魔女复制体—卡洛菲斯提莉二重身', en: 'Doubled Trouble', ja: '魔女の複製体「カロフィステリ・ダブル」' }, drops: [49832, 49827, 51988, 50976], weakness: ['wind'], spawn_type: true, prepMobId: 13898, monster: { zh: '新月黑卫', en: 'Crescent Blackguard', ja: 'クレセント・ブラックガード' }, monster_image: 'assets/trigger-monsters/50.png' },
     51: { name: { zh: '纯白守护者—雪石膏之剑', en: 'Quarried Away', ja: '白の守護者「アラバスターブレード」' }, drops: [49831, 49826, 51987, 50975], weakness: ['lightning'], spawn_type: false },
     52: { name: { zh: '禁书化形—古术魔典', en: 'Forbidden Folios', ja: '禁忌の魔道書「アルバテル」' }, drops: [49833, 49828, 51979, 50974], weakness: ['fire'], spawn_type: false },
-    53: { name: { zh: '暗红尸骸—赤龙', en: 'Cursed Resurgence', ja: '暗紅の屍竜「ルブルムドラゴン」' }, drops: [49827, 49832, 51986, 50975], weakness: ['fire'], spawn_type: true, monster: { zh: '新月大角牛', en: 'Crescent Big Horn', ja: 'クレセント・ビッグホーン' }, monster_image: 'assets/trigger-monsters/53.png' },
+    53: { name: { zh: '暗红尸骸—赤龙', en: 'Cursed Resurgence', ja: '暗紅の屍竜「ルブルムドラゴン」' }, drops: [49827, 49832, 51986, 50975], weakness: ['fire'], spawn_type: true, prepMobId: 14887, monster: { zh: '新月大角牛', en: 'Crescent Big Horn', ja: 'クレセント・ビッグホーン' }, monster_image: 'assets/trigger-monsters/53.png' },
     54: { name: { zh: '暴食咒鬼—阿尔戈尔', en: 'Imbalanced Diet', ja: '大食の呪鬼「アルゴル」' }, drops: [49831, 49826, 51981, 50975], weakness: ['fire'], spawn_type: false },
-    55: { name: { zh: '残暴的母蜘蛛—新月阿剌克涅', en: 'Web of Terror', ja: '猟奇の母蜘蛛「クレセント・アルケニー」' }, drops: [49832, 49827, 50974], weakness: ['ice'], spawn_type: true, monster: { zh: '新月地狱犬', en: 'Crescent Hellhound', ja: 'クレセント・ヘルハウンド' }, monster_image: 'assets/trigger-monsters/55.png' },
+    55: { name: { zh: '残暴的母蜘蛛—新月阿剌克涅', en: 'Web of Terror', ja: '猟奇の母蜘蛛「クレセント・アルケニー」' }, drops: [49832, 49827, 50974], weakness: ['ice'], spawn_type: true, prepMobId: 14897, monster: { zh: '新月地狱犬', en: 'Crescent Hellhound', ja: 'クレセント・ヘルハウンド' }, monster_image: 'assets/trigger-monsters/55.png' },
     56: { name: { zh: '叛逆使魔—负隅宝石兽', en: 'A Beast Unleashed', ja: '反逆の使い魔「アトラス・カーバンクル」' }, drops: [49833, 49828, 50976], weakness: ['ice'], spawn_type: false },
     57: { name: { zh: '天道好轮回—魔亡灵法师', en: 'Dark Artistry', ja: '死霊使いの亡霊「マギ・ネクロマンサー」' }, drops: [49832, 49827, 51974, 51984, 50975], weakness: ['wind'], spawn_type: false },
     58: { name: { zh: '求道的人造人—神木巨人', en: 'Familiar Tactics', ja: '求道の人造人間「エルムギガース」' }, drops: [49833, 49828, 50976], weakness: ['lightning'], spawn_type: false },

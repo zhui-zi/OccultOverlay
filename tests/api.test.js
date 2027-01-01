@@ -69,6 +69,41 @@ vm.runInContext(fs.readFileSync('js/api.js', 'utf8'), sandbox);
   assert.equal(requestedUrl, 'https://example.test/trackers?id=eq.7');
   assert.equal(requestedOptions.method, 'PATCH');
   assert.deepEqual(JSON.parse(requestedOptions.body), record);
+  const api = sandbox.OC.Api;
+  assert.equal(api.state.lastUploadOk, true);
+  assert.ok(api.state.lastUploadAt > 0);
+  for (const read of [
+    () => api.fetchDcPots([101], 1800, 1252),
+    () => api.fetchTracker('tracker'),
+    () => api.fetchTrackerRow(7),
+    () => api.fetchIslandByFingerprints([a], 1252, 101)
+  ]) {
+    api.resetState();
+    assert.equal(api.state.lastUploadOk, null);
+    assert.equal(api.state.lastOkAt, 0);
+    await read();
+    assert.equal(api.state.lastStatus, 200);
+    assert.ok(api.state.lastOkAt > 0);
+    assert.equal(api.state.lastErrorAt, 0);
+  }
+  api.resetState();
+  await api.createIslandTracker(record);
+  assert.equal(api.state.lastUploadOk, true);
+  sandbox.fetch = async () => ({ ok: false, status: 503 });
+  assert.deepEqual(Array.from(await api.fetchDcPots([101], 1800, 1252)), []);
+  assert.equal(api.state.lastStatus, 503);
+  assert.ok(api.state.lastErrorAt > 0);
+  assert.equal(api.state.lastOkAt, 0);
+  await assert.rejects(api.updateIslandTracker(7, record), /503/);
+  assert.equal(api.state.lastUploadOk, false);
+  sandbox.fetch = async () => { throw new Error('offline'); };
+  api.resetState();
+  await assert.rejects(api.fetchDcPots([101], 1800, 1252), /offline/);
+  assert.equal(api.state.lastStatus, 0);
+  assert.ok(api.state.lastErrorAt > 0);
+  await assert.rejects(api.createIslandTracker(record), /offline/);
+  assert.equal(api.state.lastUploadOk, false);
+  assert.ok(api.state.lastUploadAt > 0);
   console.log('api tests passed');
 })().catch(function (error) {
   console.error(error);

@@ -126,6 +126,42 @@ assert.equal(
   'HOST_PORT with an explicit non-root path must be preserved',
 );
 
+const sdHost = loadOverlay('').sandbox;
+const sdOverlay = sdHost.OC.Overlay;
+const locations = [], messages = [];
+sdOverlay.on('silverDasherLocation', (location) => locations.push(location));
+sdOverlay.on('silverDasherCe', (message) => messages.push(message));
+function silverLine(payload) {
+  sdHost.dispatchOverlayEvent({ type: 'LogLine', line: ['00', '', '', 'SilverDasher', ...payload.split('|')] });
+}
+assert.equal(sdOverlay.silverDasherLocation, null);
+silverLine('island-location|1252|0| first ');
+silverLine('island-location|1252|99999999|first');
+silverLine('island-location|1252|2|second');
+assert.deepEqual(locations.map((l) => [l.territory, l.island, l.stayId]), [
+  [1252, 0, 'first'], [1252, 99999999, 'first'], [1252, 2, 'second']
+]);
+assert.equal(sdOverlay.silverDasherLocation, locations[2]);
+assert.equal(locations[2].observedAt, sdHost.Date.now());
+silverLine('ce|33|Mind|||1252||2||||0||2|17|1798795177');
+silverLine('ce|33|Mind|||1252||2');
+silverLine('ce|0|Unknown|||1252');
+silverLine('ce|33|Mind|||0');
+silverLine('ce|33|Mind|||1252||2||||bad||Infinity|NaN|0');
+assert.equal(messages.length, 3);
+assert.equal(messages[2].progress, null);
+assert.equal(messages[2].stage, 0);
+assert.equal(messages[2].participants, null);
+assert.deepEqual({ ...messages[0] }, {
+  ceId: 33, name: 'Mind', territory: 1252, island: 2, progress: 0, stage: 2,
+  participants: 17, stageEndsAtSec: 1798795177, observedAt: sdHost.Date.now()
+});
+assert.equal(messages[1].stage, 0);
+assert.equal(messages[1].progress, null);
+assert.equal(messages[1].participants, null);
+sdOverlay.resetMemory();
+assert.equal(sdOverlay.silverDasherLocation, null);
+
 const memory = loadOverlay('');
 memory.sandbox.dispatchOverlayEvent({
   type: 'LogLine',

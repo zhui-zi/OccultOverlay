@@ -91,6 +91,7 @@
   var Overlay = OC.Overlay = new EventBus();
   Overlay.connected = false;
   Overlay.territoryId = null;
+  Overlay.silverDasherLocation = null;
   Overlay.zoneName = '';
   Overlay.inOccult = false;
   Overlay.playerName = '';
@@ -359,10 +360,36 @@
     Overlay.emit('zone', Overlay.territoryId, Overlay.zoneName, Overlay.inOccult);
   }
 
+  function silverDasherNumber(value, fallback) {
+    if (value == null || String(value).trim() === '') return fallback;
+    var number = Number(value);
+    return isFinite(number) ? number : fallback;
+  }
+
   function handleLogLine(d) {
     var line = d.line || [];
     var type = parseInt(line[0], 10);
     Overlay.emit('log', type, line, d.rawLine || '');
+
+    if (type === 0 && line[3] === 'SilverDasher') {
+      if (line[4] === 'island-location') {
+        Overlay.silverDasherLocation = {
+          territory: Number(line[5]) || 0, island: Number(line[6]) || 0,
+          stayId: String(line[7] || '').trim(), observedAt: Date.now()
+        };
+        Overlay.emit('silverDasherLocation', Overlay.silverDasherLocation);
+      } else if (line[4] === 'ce' && Number(line[5]) > 0 && Number(line[9]) > 0) {
+        Overlay.emit('silverDasherCe', {
+          ceId: Number(line[5]), name: String(line[6] || ''),
+          territory: Number(line[9]), island: Number(line[11]) || 0,
+          progress: silverDasherNumber(line[15], null),
+          stage: silverDasherNumber(line[17], 0),
+          participants: silverDasherNumber(line[18], null),
+          stageEndsAtSec: Number(line[19]) || 0, observedAt: Date.now()
+        });
+      }
+      return;
+    }
 
     // LogLine 01 backs up ChangeZone in hosts that omit the event.
     if (type === 1) {
@@ -463,6 +490,7 @@
   }
 
   Overlay.resetMemory = function () {
+    Overlay.silverDasherLocation = null;
     Overlay.memActive = {};
     Overlay.memMeta = {};
   };

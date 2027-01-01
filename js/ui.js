@@ -106,8 +106,16 @@
         var status = (it.alive ? '<span class="dc-alive">' + t('alive') + '</span>' : '<span class="dc-eta" data-tk="eta" data-tv="' + it.nextEpoch + '">' + UI.fmtDur(Math.max(0, it.etaSec)) + '</span>') + sd;
         var here = it.rowId && OC.App && Number(it.rowId) === Number(OC.App.myIslandRowId);
         var hint = it.sources > 1 ? '×' + it.sources : '#' + String(it.rowId || it.id).slice(-4);
-        h += '<div class="dc-row' + (here ? ' here' : '') + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '" data-row-id="' + esc(it.rowId || '') + '">';
-        h += '<span class="dc-name">' + esc(dc) + '</span>' + '<small>' + esc(hint) + '</small>' +
+        var attrs = '', title = '';
+        if (it.sdNumber > 0) {
+          here = here || (OC.App && it.sdTrackingId && it.sdTrackingId === OC.App.mySdTrackingId);
+          hint = t('sd_island_prefix') + it.sdNumber;
+          attrs = ' data-sd-tracking="' + esc(it.sdTrackingId) + '" data-sd-number="' + Number(it.sdNumber) + '"';
+          title = ' title="' + esc(t('sd_source_name') + ' · ' + (it.sdActiveClients || 0) + ' ' +
+            t('sd_clients') + (it.source === 'both' ? ' + infi.ovh' : '')) + '"';
+        }
+        h += '<div class="dc-row' + (here ? ' here' : '') + (it.alive ? ' alive' : '') + '" data-tid="' + esc(it.id) + '" data-row-id="' + esc(it.rowId || '') + '"' + attrs + '>';
+        h += '<span class="dc-name">' + esc(dc) + '</span>' + '<small' + title + '>' + esc(hint) + '</small>' +
           (here ? '<span class="dc-here">' + t('island_here') + '</span>' : '') + status +
           '<span class="dc-ago">' + ago(it.ago) + '</span>';
         h += '</div>';
@@ -119,30 +127,66 @@
     host.querySelectorAll('.dc-row').forEach(function (r) {
       r.addEventListener('click', function () {
         var rowId = Number(r.getAttribute('data-row-id')) || 0;
-        OC.App.showIsland(r.getAttribute('data-tid'), rowId || undefined);
+        var tracking = r.getAttribute('data-sd-tracking'), id = r.getAttribute('data-tid');
+        if (tracking && OC.App.showSdIsland) {
+          OC.App.showSdIsland(tracking, Number(r.getAttribute('data-sd-number')), rowId || undefined, id || undefined);
+        } else OC.App.showIsland(id, rowId || undefined);
       });
     });
   };
+
+  function sdButton(tracking, number, label, cls) {
+    return '<button type="button" class="' + cls + '" data-sd-select-tracking="' + esc(tracking) +
+      '" data-sd-select-number="' + Number(number) + '">' + esc(label) + '</button>';
+  }
+
+  function sdPicker() {
+    if (!OC.App || !OC.App.sdLocatingOptions) return '';
+    var options = OC.App.sdLocatingOptions();
+    var html = options.identifying ? '<div class="sd-hint">' + esc(t('sd_identifying')) + '</div>' : '';
+    if (!options.islands.length) return html;
+    html += '<div class="sd-picker"><div class="sd-picker-title">' + esc(t('sd_manual_pick')) +
+      '</div><div class="sd-picker-list">';
+    options.islands.forEach(function (item) {
+      html += sdButton(item.trackingId, item.number, t('sd_island_prefix') + item.number + ' · ' +
+        item.activeClients + ' ' + t('sd_clients'), 'sd-island-btn');
+    });
+    return html + '</div></div>';
+  }
+
+  function sdClock(n) { return OC.SilverDasher ? OC.SilverDasher.nowSec() : n; }
 
   // Island details: CE, FATE, and Magic Pot.
   UI.renderBattlePanel = function (host, hist, id, locating) {
     var n = now();
     UI.nextCooldown = Infinity;
+    if (hist && hist.sdNumber > 0) id = t('sd_island_prefix') + hist.sdNumber;
     var h = '<div class="panel-head">' + t('panel_battle') + (id ? ' · ' + esc(id) : '') +
       '<button class="pclose" data-close>' + t('close') + '</button></div>';
     h += '<div class="panel-body">';
     if (!hist && !locating && OC.State && OC.State.detailError) {
       h += '<div class="dc-empty">' + t('island_unavailable') +
         ' <button class="hud-action" data-retry>' + t('retry') + '</button></div>';
-    } else if (!hist) h += '<div class="dc-empty">' + t(locating ? 'locating' : 'loading') + '</div>';
-    else {
+    } else if (!hist) {
+      h += '<div class="dc-empty">' + t(locating ? 'locating' : 'loading') + '</div>';
+      if (locating) h += sdPicker();
+    } else {
+      if (hist.sdTrackingId && OC.App) {
+        var bound = OC.App.mySdTrackingId === hist.sdTrackingId;
+        if (!bound || OC.App.mySdBindMode === 'manual') {
+          h += '<div class="sd-bind-bar">' + (bound
+            ? esc(t('sd_manual_here')) + ' <button type="button" class="hud-action sd-bind-btn" data-sd-unbind>' +
+              esc(t('sd_unbind')) + '</button>'
+            : sdButton(hist.sdTrackingId, hist.sdNumber, t('sd_bind_here'), 'hud-action sd-bind-btn')) + '</div>';
+        }
+      }
       var territory = Number(hist.territory) ||
         Number(OC.Overlay && OC.Overlay.territoryId) ||
         Number(OC.MAP && OC.MAP.territory) || 0;
       var filter = OC.State && OC.State.battleFilter || 'all';
       var counts = { all: 0, active: 0, ready: 0 };
       var sections = ['ce', 'fate', 'pot'].map(function (type) {
-        var pot = type === 'pot' && OC.Pots.status(hist.pot, n);
+        var pot = type === 'pot' && OC.Pots.status(hist.pot, hist.source === 'silverdasher' ? sdClock(n) : n);
         return section(t(type), hist[type], type, n, pot, territory, hist, filter, counts);
       });
       h += '<div class="battle-filters">';
@@ -308,14 +352,22 @@
       var alive = type === 'pot'
         ? !!(potStatus && potStatus.alive && potStatus.side === def.side)
         : historyAlive(e, hist);
-      var cooldown = type === 'ce' && def.type !== 'tower' ? cooldownEnd(e) : 0;
-      var ready = !alive && type === 'ce' && def.type !== 'tower' && n >= cooldown;
-      if (!alive && cooldown > n) UI.nextCooldown = Math.min(UI.nextCooldown, cooldown);
+      var regularCe = type === 'ce' && def.type !== 'tower';
+      var estimated = regularCe && (hist.source === 'silverdasher' ||
+        (e.sd_ended_at > 0 && !(e.respawn_times && e.respawn_times.length)));
+      var clock = estimated ? sdClock(n) : n;
+      var cooldown = regularCe ? cooldownEnd(e) : 0;
+      if (estimated) {
+        var base = Number(e.sd_ended_at > 0 ? e.sd_ended_at : e.death_time > 0 ? e.death_time : e.last_seen);
+        cooldown = base > 0 ? base + (e.sd_cooldown_sec || (def.spawn_type ? 3600 : 7200)) : 0;
+      }
+      var ready = !alive && regularCe && (!estimated || cooldown > 0) && clock >= cooldown;
+      if (!alive && cooldown > clock) UI.nextCooldown = Math.min(UI.nextCooldown, cooldown - clock + n);
       counts.all++;
       if (alive) counts.active++;
       if (ready) counts.ready++;
       if (filter === 'active' && !alive || filter === 'ready' && !ready) return;
-      h += rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown);
+      h += rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown, estimated);
     });
     return h ? '<div class="p-sec"><div class="p-sec-h">' + title + '</div>' + h + '</div>' : '';
   }
@@ -323,13 +375,22 @@
     var base = e.last_seen > 0 ? e.last_seen : e.death_time;
     return base > 0 ? Number(base) + avgInterval(e) : 0;
   }
-  function rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown) {
+  function rowHtml(e, def, type, n, potStatus, territory, hist, alive, cooldown, estimated) {
     var cls = 'p-row ' + type + (alive ? ' alive' : '') + (def.type === 'tower' ? ' tower' : '');
     var ping = OC.MAP && OC.MAP.encounters && OC.MAP.encounters[e.fate_id] ? ' data-ping="' + Number(e.fate_id) + '"' : '';
     var h = '<div class="' + cls + '"' + ping + '><div class="p-row-top"><span class="p-name">' +
       UI.weaknessIcons(def.weakness) + esc(nm(def.name)) + '</span>' +
-      badge(e, def, n, alive, type, potStatus, territory, cooldown) + '</div>';
+      badge(e, def, n, alive, type, potStatus, territory, cooldown, estimated) + '</div>';
     var tags = '';
+    if (alive && e.sd_stage > 0 && e.sd_stage < 3 && e.sd_participants > 0) {
+      tags += '<span class="tag sd-meta">' + Number(e.sd_participants) + esc(t('sd_participants')) + '</span>';
+    }
+    if (alive && type === 'fate' && e.sd_progress != null) {
+      tags += '<span class="tag sd-meta">' + Number(e.sd_progress) + '%</span>';
+    }
+    var kills = def.spawn_type && hist.sdKills && hist.sdKills[e.fate_id];
+    if (kills) tags += '<span class="tag sd-kills">' + esc(t('sd_kills')) + ' ' +
+      Number(kills.count) + (kills.isLowerBound ? '+' : '') + '</span>';
     if (def.type === 'tower') {
       tags += '<span class="tag tw">' + t('tower') + '</span>';
       tags += towerTags(e, hist, n);
@@ -409,8 +470,14 @@
     }
     return tags;
   }
-  function badge(e, def, n, alive, type, potStatus, territory, cooldown) {
+  function badge(e, def, n, alive, type, potStatus, territory, cooldown, estimated) {
     if (alive) {
+      if (type === 'ce' && e.sd_stage > 0) {
+        var end = Number(e.sd_stage_ends_at) || 0;
+        return '<span class="bdg alive" data-tk="sd_stage" data-stage="' + Number(e.sd_stage) +
+          '" data-tv="' + end + '" data-progress="' + esc(e.sd_progress) + '">' +
+          UI.timerText('sd_stage', end, n, e.sd_stage, e.sd_progress) + '</span>';
+      }
       if (e.spawn_time > 0) return span('bdg alive', 'alive', e.spawn_time);
       return '<span class="bdg alive">● ' + t(type === 'pot' ? 'pot_active' : 'ce_active') + '</span>';
     }
@@ -418,6 +485,12 @@
       if (def.type === 'tower') {
         var predicted = towerPrediction(e, territory);
         return predicted ? span('bdg tower-eta', 'tower_eta', predicted) : '<span class="bdg unk">' + t('unknown') + '</span>';
+      }
+      if (estimated) {
+        if (!cooldown) return '<span class="bdg unk">—</span>';
+        return '<span class="bdg ' + (sdClock(n) >= cooldown ? 'canpop' : 'gone') +
+          '" data-tk="sd_cd" data-tv="' + cooldown + '" title="' + esc(t('sd_est_cooldown_tip')) +
+          '">' + UI.timerText('sd_cd', cooldown, n) + '</span>';
       }
       if (cooldown) return span('bdg ' + (n >= cooldown ? 'canpop' : 'gone'), 'cd', cooldown);
       return span('bdg canpop', 'canpop', 0); // Never-seen encounters are triggerable.
@@ -435,9 +508,16 @@
   }
 
   // Shared timer formatting for initial render and one-second ticks.
-  UI.timerText = function (kind, val, now) {
+  UI.timerText = function (kind, val, now, stage, progress) {
     now = now || Math.floor(Date.now() / 1000);
     switch (kind) {
+      case 'sd_stage':
+        now = sdClock(now);
+        return t('sd_stage_' + Number(stage)) + (val > 0 ? ' ' + UI.fmtClock(val - now) : '') +
+          (Number(stage) === 3 && progress != null && progress !== '' ? ' · ' + Number(progress) + '%' : '');
+      case 'sd_cd':
+        now = sdClock(now);
+        return now >= val ? t('ce_can_trigger') : t('sd_est_cooldown') + ' ' + UI.fmtClock(val - now);
       case 'alive': return '● ' + t('alive') + ' ' + UI.fmtClock(now - val);
       case 'last': return t('last_seen') + ' ' + UI.fmtClock(now - val);
       case 'cd': return now >= val ? t('ce_can_trigger') : t('ce_cooldown') + ' ' + UI.fmtClock(val - now);
@@ -455,7 +535,11 @@
     document.querySelectorAll('#popover [data-tk]').forEach(function (el) {
       var kind = el.getAttribute('data-tk');
       var target = Number(el.getAttribute('data-tv')) || 0;
-      el.textContent = UI.timerText(kind, target, now);
+      el.textContent = UI.timerText(kind, target, now, el.getAttribute('data-stage'), el.getAttribute('data-progress'));
+      if (kind === 'sd_cd' && sdClock(now) >= target && el.className !== 'bdg canpop') {
+        el.className = 'bdg canpop';
+        expired = true;
+      }
       if (kind === 'cd') el.className = 'bdg ' + (now >= target ? 'canpop' : 'gone');
       if (kind === 'eta' && now >= target) expired = true;
     });

@@ -352,4 +352,34 @@ for (const [lang, label] of [['zh', '（绿）'], ['ja', '(緑)'], ['en', '(Ma)'
   currentLang = lang;
   assert.ok(sandbox.OC.UI.rewardSuffix([47746]).includes(label));
 }
+const sdClicks = [];
+const sdAttributes = {
+  'data-sd-tracking': 'abc', 'data-sd-number': '2', 'data-row-id': '19', 'data-tid': 'tracker'
+};
+sandbox.OC.App = { mySdTrackingId: 'abc', showSdIsland(...args) { sdClicks.push(args); } };
+const sdHost = {
+  querySelectorAll() {
+    return [{ getAttribute: key => sdAttributes[key], addEventListener(type, fn) { if (type === 'click') fn(); } }];
+  }
+};
+sandbox.OC.UI.renderDcPots(sdHost, [{
+  source: 'both', id: 'tracker', rowId: 19, dc: 101, sdNumber: 2,
+  sdTrackingId: 'abc', sdActiveClients: 3, alive: true
+}], false);
+assert.match(sdHost.innerHTML, /dc-row here alive/);
+assert.match(sdHost.innerHTML, /title="[^"]*3 [^"]*infi\.ovh/);
+assert.deepEqual(sdClicks, [['abc', 2, 19, 'tracker']]);
+for (const stage of [1, '2']) {
+  assert.doesNotMatch(sandbox.OC.UI.timerText('sd_stage', current + 60, current, stage, 0), /%/);
+}
+assert.match(sandbox.OC.UI.timerText('sd_stage', current + 60, current, '3', 0), /· 0%/);
+assert.match(sandbox.OC.UI.timerText('sd_stage', current + 60, current, 3, 45), /· 45%/);
+const calibrated = current + 300;
+sandbox.OC.SilverDasher = { nowSec: () => calibrated };
+let potClock;
+sandbox.OC.Pots.status = (_, time) => { potClock = time; return null; };
+sandbox.OC.UI.renderBattlePanel(host, { ...battle, source: 'silverdasher' });
+assert.equal(potClock, calibrated);
+sandbox.OC.UI.renderBattlePanel(host, battle);
+assert.notEqual(potClock, calibrated);
 console.log('ui tests passed');

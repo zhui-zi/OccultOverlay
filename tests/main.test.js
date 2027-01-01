@@ -420,13 +420,13 @@ assert.match(styles, /\.rbtn\[data-layer="reroll"\]::after\s*\{\s*content:\s*att
   'the reroll badge must read its localized marker');
 const index = fs.readFileSync(require.resolve('../index.html'), 'utf8');
 assert.equal((index.match(/class="resize-anchor /g) || []).length, 4, 'all four ACT resize corners must remain hit-testable');
-assert.match(index, /js\/treasure\.js\?v=153/, 'the treasure state machine must load in the overlay');
-assert.match(index, /js\/radar\.js\?v=153/, 'the radar state machine must load in the overlay');
-assert.match(index, /js\/route\.js\?v=153/, 'the patrol state machine must load in the overlay');
-assert.ok(index.indexOf('data/mapPoints.js?v=153') < index.indexOf('js/treasure.js?v=153'), 'treasure points must load before guidance');
-assert.ok(index.indexOf('data/treasureRoutes.js?v=153') < index.indexOf('js/route.js?v=153'), 'patrol points must load before route planning');
-assert.ok(index.indexOf('js/route.js?v=153') < index.indexOf('js/map.js?v=153'), 'patrol state must load before map rendering');
-assert.ok(index.indexOf('js/radar.js?v=153') < index.indexOf('js/map.js?v=153'), 'radar state must load before map rendering');
+assert.match(index, /js\/treasure\.js\?v=155/, 'the treasure state machine must load in the overlay');
+assert.match(index, /js\/radar\.js\?v=155/, 'the radar state machine must load in the overlay');
+assert.match(index, /js\/route\.js\?v=155/, 'the patrol state machine must load in the overlay');
+assert.ok(index.indexOf('data/mapPoints.js?v=155') < index.indexOf('js/treasure.js?v=155'), 'treasure points must load before guidance');
+assert.ok(index.indexOf('data/treasureRoutes.js?v=155') < index.indexOf('js/route.js?v=155'), 'patrol points must load before route planning');
+assert.ok(index.indexOf('js/route.js?v=155') < index.indexOf('js/map.js?v=155'), 'patrol state must load before map rendering');
+assert.ok(index.indexOf('js/radar.js?v=155') < index.indexOf('js/map.js?v=155'), 'radar state must load before map rendering');
 const mapSource = fs.readFileSync(require.resolve('../js/map.js'), 'utf8');
 const layerSandbox = {};
 layerSandbox.window = layerSandbox;
@@ -1355,6 +1355,12 @@ assert.match(settingsPop.innerHTML, /data-settings-section="treasure"[^>]+aria-s
 assert.match(settingsPop.innerHTML, /data-settings-page="general" role="tabpanel">/);
 assert.match(settingsPop.innerHTML, /data-settings-page="treasure" role="tabpanel" hidden>/);
 assert.match(settingsPop.innerHTML, /settings_locale_title/);
+assert.match(settingsPop.innerHTML, /data-source-status role="status" aria-live="polite"/);
+assert.match(settingsPop.innerHTML, /settings_sources_title/);
+assert.match(settingsPop.innerHTML, /source_tracker_name/);
+assert.match(settingsPop.innerHTML, /sd_source_name/);
+assert.match(settingsPop.innerHTML, /class="repo-link"/);
+assert.doesNotMatch(settingsPop.innerHTML, /made-with|made with/i);
 assert.match(settingsPop.innerHTML, /settings_display_title/);
 assert.match(settingsPop.innerHTML, /settings_alert_rules/);
 assert.match(settingsPop.innerHTML, /id="a-pot-times"[^>]+value="3m"[^>]+disabled/);
@@ -1461,3 +1467,5 @@ assert.equal(fetchedForLocation, true);
 assert.deepEqual(shownIsland, { id: 'mine', rowId: 42 }, 'an unconfirmed preview must not be opened');
 
 console.log('main tests passed');
+
+assert.match(index, /pots\.js\?v=155"><\/script>\s*<script src="js\/silverdasher\.js\?v=155"/);

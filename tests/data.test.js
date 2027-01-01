@@ -15,6 +15,16 @@ for (const file of ['../js/data.js', '../data/mapPoints.js']) {
 }
 
 const OC = sandbox.OC;
+assert.equal(OC.SILVERDASHER.baseUrl, 'https://nest.garlandtools.cn');
+assert.deepEqual(Array.from(OC.SILVERDASHER.territories), [1252, 1346]);
+const prepMobs = {
+  33: 13879, 37: 13875, 39: 13895, 41: 13913, 42: 13876, 44: 13884,
+  49: 14908, 50: 13898, 53: 14887, 55: 14897
+};
+for (const [id, mob] of Object.entries(prepMobs)) {
+  assert.equal(OC.CES[id].spawn_type, true);
+  assert.equal(OC.CES[id].prepMobId, mob);
+}
 // EN/JA names and trigger images mirror EurekaTrackerAutoPopper@840f246.
 assert.equal(OC.TERRITORIES[1346].mapId, 1135);
 assert.deepEqual(Array.from(OC.TERRITORIES[1346].mapIds), [1135, 1244]);

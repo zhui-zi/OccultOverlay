@@ -32,14 +32,50 @@
     };
   }
 
+  var state = {};
+  function resetState() {
+    state.lastStatus = state.lastOkAt = state.lastErrorAt = state.lastUploadAt = 0;
+    state.lastUploadOk = null;
+  }
+  resetState();
+
+  function readRows(url, emptyOnHttpError) {
+    var status = 0, httpError = false;
+    return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
+      status = r.status || (r.ok ? 200 : 0);
+      httpError = !r.ok;
+      if (httpError) throw new Error('HTTP ' + status);
+      return r.json();
+    }).then(function (rows) {
+      state.lastStatus = status;
+      state.lastOkAt = Date.now();
+      return rows;
+    }, function (error) {
+      state.lastStatus = status;
+      state.lastErrorAt = Date.now();
+      if (emptyOnHttpError && httpError) return [];
+      throw error;
+    });
+  }
+
+  function uploadResult(rows) {
+    state.lastUploadAt = Date.now();
+    state.lastUploadOk = !!(rows && rows.length);
+    return state.lastUploadOk ? rows[0] : null;
+  }
+
+  function uploadError(error) {
+    uploadResult(null);
+    throw error;
+  }
+
   var Api = OC.Api = {
+    state: state,
+    resetState: resetState,
     fetchTracker: function (id) {
       var url = OC.BACKEND.url + '?tracker_id=eq.' + encodeURIComponent(id) +
         '&order=last_update.desc,id.desc&limit=1';
-      return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      }).then(function (rows) {
+      return readRows(url).then(function (rows) {
         return rows && rows.length ? rows[0] : null;
       });
     },
@@ -47,10 +83,7 @@
     // Bound instances use the primary key because tracker_id rows may be stale or duplicated.
     fetchTrackerRow: function (rowId) {
       var url = OC.BACKEND.url + '?id=eq.' + encodeURIComponent(rowId) + '&limit=1';
-      return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      }).then(function (rows) {
+      return readRows(url).then(function (rows) {
         return rows && rows.length ? rows[0] : null;
       });
     },
@@ -107,9 +140,7 @@
         '&last_update=gt.' + (now - sinceSec) +
         (territory ? '&territory=eq.' + encodeURIComponent(territory) : '') +
         '&select=id,tracker_id,territory,datacenter,last_fate,last_update,fate,fate_timestamp,pot_history,encounter_history,fate_history';
-      return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
-        return r.ok ? r.json() : [];
-      });
+      return readRows(url, true);
     },
 
     // Filter by DR fingerprint server-side instead of downloading every active regional row.
@@ -132,10 +163,7 @@
         dcFilter +
         '&select=id,tracker_id,territory,datacenter,last_fate,last_update,fate,fate_timestamp,pot_history,encounter_history,fate_history' +
         '&order=last_update.desc,id.desc';
-      return fetch(url, { headers: headers(), cache: 'no-store' }).then(function (r) {
-        if (!r.ok) throw new Error('HTTP ' + r.status);
-        return r.json();
-      });
+      return readRows(url);
     },
 
     createIslandTracker: function (record) {
@@ -149,9 +177,7 @@
       }).then(function (r) {
         if (!r.ok) throw new Error('新建实例失败 HTTP ' + r.status);
         return r.json();
-      }).then(function (rows) {
-        return rows && rows.length ? rows[0] : null;
-      });
+      }).then(uploadResult, uploadError);
     },
 
     // Patch only the bound primary key; tracker_id is not unique.
@@ -164,9 +190,7 @@
       }).then(function (r) {
         if (!r.ok) throw new Error('更新实例失败 HTTP ' + r.status);
         return r.json();
-      }).then(function (rows) {
-        return rows && rows.length ? rows[0] : null;
-      });
+      }).then(uploadResult, uploadError);
     },
 
     create: function (password, datacenter) {

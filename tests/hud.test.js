@@ -86,6 +86,12 @@ test('off-island CSS removes all painted HUD roots and prevents pointer capture'
   assert.match(css, /html\.outside-hidden #app, html\.outside-hidden #toasts, html\.outside-hidden \.resize-anchors\s*\{\s*display: none;\s*pointer-events: none;/);
 });
 
+test('SilverDasher island controls have keyboard focus and minimum click targets', () => {
+  const css = fs.readFileSync(require.resolve('../css/style.css'), 'utf8');
+  assert.match(css, /\.sd-island-btn,[^{]*\.sd-bind-btn\s*\{[^}]*min-height: 24px;[^}]*min-width: 24px;/);
+  assert.match(css, /\.sd-island-btn:focus-visible, \.sd-bind-btn:focus-visible\s*\{\s*outline: 2px solid var\(--accent\); outline-offset: 2px;/);
+});
+
 test('skip off-island polls, clamp manual overview and ignore stale results', async () => {
   const { OC, app } = load();
   OC.Overlay.inOccult = false;

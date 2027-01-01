@@ -8,6 +8,8 @@ It connects automatically and uses shared cloud data without a tracker ID.
 - Live map and radar for the player, coffers, carrots, Magic Pots, and survey points.
 - Magic Pot guidance, timing, and configurable ACT TTS reminders.
 - CE, FATE, Forked Tower, drop, trigger-monster, and Phantom Dispeller information.
+- CN data combines OccultTrackerV3 with read-only SilverDasher (`nest.garlandtools.cn`) for live CE stages and trigger-mob kill counts.
+- The optional SilverDasher ACT plugin reports your island through the log. You can also select an island manually in Battle.
 - Simplified Chinese, English, and Japanese UI with independent CN and Global data regions.
 - Toggleable layers, opacity and voice controls, collapse mode, and automatic zone visibility.
 
