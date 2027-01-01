@@ -1053,10 +1053,24 @@
       var app = document.getElementById('app'); if (!app) return;
       // Disconnected standalone mode remains visible for debugging.
       var outside = OC.Overlay.connected && !OC.Overlay.inOccult;
-      var hideOutside = outside && OC.Overlay.territoryId != null && !!OC.Overlay.zoneName;
-      app.style.display = hideOutside ? 'none' : '';
+      var hideOutside = outside && Number(OC.Overlay.territoryId) > 0;
+      document.documentElement.classList.toggle('outside-hidden', hideOutside);
+      if (document.body) document.body.classList.toggle('outside-hidden', hideOutside);
+      var display = hideOutside ? 'none' : '';
       var toasts = document.getElementById('toasts');
-      if (toasts) toasts.style.display = hideOutside ? 'none' : '';
+      var anchors = document.querySelector('.resize-anchors');
+      app.style.display = display;
+      if (toasts) toasts.style.display = display;
+      if (anchors) anchors.style.display = display;
+      var api = global.OverlayPluginApi;
+      if (api && typeof api.setAcceptFocus === 'function' &&
+          (this._focusApi !== api || this._acceptFocus !== !hideOutside)) {
+        try {
+          api.setAcceptFocus(!hideOutside);
+          this._focusApi = api;
+          this._acceptFocus = !hideOutside;
+        } catch (e) { /* Retry unavailable host calls on the next visibility update. */ }
+      }
       app.classList.toggle('no-map', this.collapsed);
       this.updateRadar();
     },

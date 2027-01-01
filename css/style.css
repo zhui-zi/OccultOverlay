@@ -454,3 +454,13 @@ html, body {
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* Limit hit testing to interactive HUD surfaces. */
+html, body, #app, .map-layer { pointer-events: none; }
+.rail, .popover, .chip, .chips-active { pointer-events: auto; }
+html.outside-hidden, html.outside-hidden body {
+  pointer-events: none; background: transparent;
+}
+html.outside-hidden #app, html.outside-hidden #toasts, html.outside-hidden .resize-anchors {
+  display: none; pointer-events: none;
+}

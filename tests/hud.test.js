@@ -28,6 +28,64 @@ function load(storage = {}) {
   return { OC, app: OC.App, elements, timers, sandbox };
 }
 
+test('visibility and host focus follow confirmed off-island zones only', () => {
+  const { OC, app, elements, sandbox } = load();
+  function node() {
+    const classes = new Set();
+    return {
+      style: {},
+      classList: {
+        toggle(name, on) { if (on) classes.add(name); else classes.delete(name); },
+        contains(name) { return classes.has(name); },
+      },
+    };
+  }
+  const doc = sandbox.document;
+  doc.documentElement = node();
+  doc.body = node();
+  elements.app = node();
+  elements.toasts = node();
+  const anchors = node();
+  doc.querySelector = selector => selector === '.resize-anchors' ? anchors : null;
+  const focus = [];
+  sandbox.OverlayPluginApi = { setAcceptFocus(value) { focus.push(value); } };
+
+  function check(territoryId, inOccult, connected, hidden) {
+    Object.assign(OC.Overlay, { territoryId, inOccult, connected, zoneName: '' });
+    app.updateMapVisible();
+    for (const root of [doc.documentElement, doc.body]) {
+      assert.equal(root.classList.contains('outside-hidden'), hidden);
+    }
+    for (const el of [elements.app, elements.toasts, anchors]) {
+      assert.equal(el.style.display, hidden ? 'none' : '');
+    }
+    assert.equal(focus.at(-1), !hidden);
+  }
+
+  check(null, false, true, false);
+  check(0, false, true, false);
+  check(1278, false, true, true);
+  check(1278, false, true, true);
+  check(1252, true, true, false);
+  check(1278, false, true, true);
+  check(1278, false, false, false);
+  assert.deepEqual(focus, [true, false, true, false, true]);
+
+  sandbox.OverlayPluginApi.setAcceptFocus = () => { throw Error('host unavailable'); };
+  app.updateMapVisible();
+  OC.Overlay.connected = true;
+  assert.doesNotThrow(() => app.updateMapVisible());
+  assert.equal(anchors.style.display, 'none');
+});
+
+test('off-island CSS removes all painted HUD roots and prevents pointer capture', () => {
+  const css = fs.readFileSync(require.resolve('../css/style.css'), 'utf8');
+  assert.match(css, /html, body, #app, \.map-layer\s*\{\s*pointer-events: none;/);
+  assert.match(css, /\.rail, \.popover, \.chip, \.chips-active\s*\{\s*pointer-events: auto;/);
+  assert.match(css, /html\.outside-hidden, html\.outside-hidden body\s*\{\s*pointer-events: none;\s*background: transparent;/);
+  assert.match(css, /html\.outside-hidden #app, html\.outside-hidden #toasts, html\.outside-hidden \.resize-anchors\s*\{\s*display: none;\s*pointer-events: none;/);
+});
+
 test('skip off-island polls, clamp manual overview and ignore stale results', async () => {
   const { OC, app } = load();
   OC.Overlay.inOccult = false;
