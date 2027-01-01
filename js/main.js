@@ -2730,7 +2730,8 @@
       h += '</div>';
       var sourceHtml = this.renderSourceStatusHtml();
       h += '<div class="settings-card"><div class="settings-card-title">' + t('settings_sources_title') + '</div>' +
-        '<div class="source-status-list" data-source-status role="status" aria-live="polite">' + sourceHtml + '</div></div>';
+        '<div class="source-status-list" data-source-status role="status" aria-live="polite">' + sourceHtml + '</div>' +
+        '<div class="source-status-note">' + esc(t('settings_sd_log_tip')) + '</div></div>';
       h += '<div class="settings-card"><div class="settings-card-title">' + t('settings_display_title') + '</div>';
       h += rowChk('s-chips', t('set_show_chips'), g('showActiveChips'), t('set_show_chips_help'));
       h += sliderRow('s-op', 's-op-value', t('set_opacity'), g('opacity'), 0.3, 1, 0.05, Math.round(g('opacity') * 100) + '%');
